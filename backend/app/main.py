@@ -2,6 +2,7 @@ from fastapi import FastAPI
 
 from app.core.config import settings
 from app.api.v1.users import router as users_router
+from app.api.v1 import profile
 
 app = FastAPI(
     title=settings.app_name,
@@ -15,6 +16,8 @@ app.include_router(
     users_router,
     prefix="/api/v1",
 )
+
+app.include_router(profile.router, prefix="/api/v1")
 
 
 @app.get("/")
