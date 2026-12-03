@@ -4,6 +4,7 @@ from app.schemas.candidate_profile import (
     CandidateProfileUpdate,
     CandidateProfileResponse,
 )
+from app.schemas.resume import ResumeResponse
 
 __all__ = [
     "UserCreate",
@@ -12,4 +13,5 @@ __all__ = [
     "CandidateProfileCreate",
     "CandidateProfileUpdate",
     "CandidateProfileResponse",
+    "ResumeResponse",
 ]
