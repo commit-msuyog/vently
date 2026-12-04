@@ -10,6 +10,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.session import Base
+from sqlalchemy import Text
 
 
 class Resume(Base):
@@ -56,4 +57,8 @@ class Resume(Base):
         DateTime(timezone=True),
         server_default=func.now(),
         nullable=False,
+    )
+    extracted_text: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
     )

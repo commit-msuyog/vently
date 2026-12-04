@@ -221,8 +221,14 @@ def parse_resume(
             detail="No readable text found in this PDF",
         )
 
+    resume.extracted_text = extracted_text
+
+    db.commit()
+    db.refresh(resume)
+
     return {
         "resume_id": resume.id,
         "filename": resume.original_filename,
         "extracted_text": extracted_text,
     }
+
