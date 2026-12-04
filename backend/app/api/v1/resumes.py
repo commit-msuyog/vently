@@ -12,6 +12,7 @@ from fastapi import (
 )
 from sqlalchemy.orm import Session
 from fastapi.responses import FileResponse
+from app.services.resume_parser import extract_resume_text
 
 from app.api.dependencies import get_current_user
 from app.db.dependencies import get_db
@@ -176,3 +177,52 @@ def delete_resume(
     db.commit()
 
     return None
+
+@router.post("/{resume_id}/parse")
+def parse_resume(
+    resume_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    resume = (
+        db.query(Resume)
+        .filter(
+            Resume.id == resume_id,
+            Resume.user_id == current_user.id,
+        )
+        .first()
+    )
+
+    if resume is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Resume not found",
+        )
+
+    file_path = Path(resume.storage_path)
+
+    if not file_path.is_file():
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Resume file not found",
+        )
+
+    try:
+        extracted_text = extract_resume_text(str(file_path))
+    except Exception:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Could not extract text from this PDF",
+        )
+
+    if not extracted_text:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="No readable text found in this PDF",
+        )
+
+    return {
+        "resume_id": resume.id,
+        "filename": resume.original_filename,
+        "extracted_text": extracted_text,
+    }
