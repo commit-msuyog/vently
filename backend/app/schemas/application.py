@@ -1,0 +1,21 @@
+
+from datetime import datetime
+
+from pydantic import BaseModel, ConfigDict
+
+
+class ApplicationCreate(BaseModel):
+    notes: str | None = None
+
+
+class ApplicationResponse(BaseModel):
+    id: int
+    user_id: int
+    job_id: int
+    status: str
+    match_score: float | None = None
+    applied_at: datetime | None = None
+    notes: str | None = None
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)

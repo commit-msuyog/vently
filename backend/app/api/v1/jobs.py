@@ -11,6 +11,10 @@ import requests
 from app.schemas.job import JobDiscoveryRequest
 from app.services.job_discovery import discover_jobs
 
+from app.services.job_matching import get_matched_jobs
+
+
+
 router = APIRouter(
     prefix="/jobs",
     tags=["Jobs"],
@@ -52,6 +56,15 @@ def list_jobs(
 ):
     return db.query(Job).order_by(Job.discovered_at.desc()).all()
 
+@router.get("/matched")
+def get_user_matched_jobs(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    return get_matched_jobs(
+        db=db,
+        user_id=current_user.id,
+    )
 
 @router.get("/{job_id}", response_model=JobResponse)
 def get_job(
