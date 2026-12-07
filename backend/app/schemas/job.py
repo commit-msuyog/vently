@@ -19,3 +19,8 @@ class JobResponse(JobCreate):
     discovered_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class JobDiscoveryRequest(BaseModel):
+    query: str
+    country: str = "IN"
