@@ -7,6 +7,10 @@ from app.models.job import Job
 from app.models.user import User
 from app.schemas.job import JobCreate, JobResponse
 
+import requests
+from app.schemas.job import JobDiscoveryRequest
+from app.services.job_discovery import discover_jobs
+
 router = APIRouter(
     prefix="/jobs",
     tags=["Jobs"],
@@ -64,3 +68,24 @@ def get_job(
         )
 
     return job
+
+@router.post("/discover")
+def discover_job_listings(
+    request: JobDiscoveryRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    try:
+        result = discover_jobs(
+            db=db,
+            query=request.query,
+            country=request.country,
+        )
+
+        return result
+
+    except requests.RequestException:
+        raise HTTPException(
+            status_code=502,
+            detail="Job source is temporarily unavailable",
+        )
