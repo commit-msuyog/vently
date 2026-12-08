@@ -24,3 +24,5 @@ class JobResponse(JobCreate):
 class JobDiscoveryRequest(BaseModel):
     query: str
     country: str = "IN"
+    location: str | None = None
+    employment_type: str | None = None

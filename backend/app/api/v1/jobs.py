@@ -1,3 +1,6 @@
+
+import requests
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
@@ -5,14 +8,13 @@ from app.api.dependencies import get_current_user
 from app.db.dependencies import get_db
 from app.models.job import Job
 from app.models.user import User
-from app.schemas.job import JobCreate, JobResponse
-
-import requests
-from app.schemas.job import JobDiscoveryRequest
+from app.schemas.job import (
+    JobCreate,
+    JobDiscoveryRequest,
+    JobResponse,
+)
 from app.services.job_discovery import discover_jobs
-
 from app.services.job_matching import get_matched_jobs
-
 
 
 router = APIRouter(
@@ -54,7 +56,12 @@ def list_jobs(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    return db.query(Job).order_by(Job.discovered_at.desc()).all()
+    return (
+        db.query(Job)
+        .order_by(Job.discovered_at.desc())
+        .all()
+    )
+
 
 @router.get("/matched")
 def get_user_matched_jobs(
@@ -65,6 +72,31 @@ def get_user_matched_jobs(
         db=db,
         user_id=current_user.id,
     )
+
+
+@router.post("/discover")
+def discover_job_listings(
+    request: JobDiscoveryRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    try:
+        result = discover_jobs(
+            db=db,
+            query=request.query,
+            country=request.country,
+            location=request.location,
+            employment_type=request.employment_type,
+        )
+
+        return result
+
+    except requests.RequestException:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Job source is temporarily unavailable",
+        )
+
 
 @router.get("/{job_id}", response_model=JobResponse)
 def get_job(
@@ -81,24 +113,3 @@ def get_job(
         )
 
     return job
-
-@router.post("/discover")
-def discover_job_listings(
-    request: JobDiscoveryRequest,
-    db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
-):
-    try:
-        result = discover_jobs(
-            db=db,
-            query=request.query,
-            country=request.country,
-        )
-
-        return result
-
-    except requests.RequestException:
-        raise HTTPException(
-            status_code=502,
-            detail="Job source is temporarily unavailable",
-        )
