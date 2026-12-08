@@ -2,6 +2,7 @@
 from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict
+from typing import Literal
 
 
 class ApplicationCreate(BaseModel):
@@ -19,3 +20,13 @@ class ApplicationResponse(BaseModel):
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+class ApplicationStatusUpdate(BaseModel):
+    status: Literal[
+        "saved",
+        "applied",
+        "interview",
+        "rejected",
+        "offer",
+        "withdrawn",
+    ]

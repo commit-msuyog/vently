@@ -1,6 +1,6 @@
-
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
+from datetime import datetime, timezone
 
 from app.api.dependencies import get_current_user
 from app.db.dependencies import get_db
@@ -11,6 +11,8 @@ from app.schemas.application import (
     ApplicationCreate,
     ApplicationResponse,
 )
+
+from app.schemas.application import ApplicationStatusUpdate
 
 router = APIRouter(
     prefix="/applications",
@@ -80,3 +82,39 @@ def get_my_applications(
         .order_by(Application.created_at.desc())
         .all()
     )
+
+
+@router.patch(
+    "/{application_id}/status",
+    response_model=ApplicationResponse,
+)
+def update_application_status(
+    application_id: int,
+    request: ApplicationStatusUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    application = (
+        db.query(Application)
+        .filter(
+            Application.id == application_id,
+            Application.user_id == current_user.id,
+        )
+        .first()
+    )
+
+    if not application:
+        raise HTTPException(
+            status_code=404,
+            detail="Application not found",
+        )
+
+    application.status = request.status
+
+    if request.status == "applied" and not application.applied_at:
+        application.applied_at = datetime.now(timezone.utc)
+
+    db.commit()
+    db.refresh(application)
+
+    return application
