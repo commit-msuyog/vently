@@ -13,3 +13,5 @@ PyJWT
 python-multipart
 pymupdf
 requests
+python-dotenv
+google-genai
