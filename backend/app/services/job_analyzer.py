@@ -6,6 +6,10 @@ from pathlib import Path
 from dotenv import load_dotenv
 from google import genai
 from google.genai import types
+from sqlalchemy.orm import Session
+
+from app.models.job import Job
+from app.models.job_analysis import JobAnalysis
 
 
 load_dotenv(Path(__file__).resolve().parents[2] / ".env")
@@ -85,3 +89,39 @@ def analyze_job_description(job_title: str, description: str) -> dict:
         raise ValueError("Gemini returned an empty response")
 
     return json.loads(response.text)
+
+
+def analyze_and_save_job(
+    db: Session,
+    job: Job,
+) -> JobAnalysis:
+    if not job.description:
+        raise ValueError("Job description is empty")
+
+    analysis_data = analyze_job_description(
+        job_title=job.title,
+        description=job.description,
+    )
+
+    analysis = (
+        db.query(JobAnalysis)
+        .filter(JobAnalysis.job_id == job.id)
+        .first()
+    )
+
+    if analysis is None:
+        analysis = JobAnalysis(job_id=job.id)
+        db.add(analysis)
+
+    analysis.job_title = analysis_data["job_title"]
+    analysis.required_skills = analysis_data["required_skills"]
+    analysis.preferred_skills = analysis_data["preferred_skills"]
+    analysis.minimum_experience_years = (
+        analysis_data["minimum_experience_years"]
+    )
+    analysis.employment_type = analysis_data["employment_type"]
+    analysis.work_arrangement = analysis_data["work_arrangement"]
+
+    db.flush()
+    return analysis
+

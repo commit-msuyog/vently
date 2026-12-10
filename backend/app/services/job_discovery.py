@@ -2,6 +2,7 @@
 from sqlalchemy.orm import Session
 
 from app.models.job import Job
+from app.services.job_analyzer import analyze_and_save_job
 from app.services.job_sources.himalayas import search_himalayas_jobs
 from app.services.job_sources.remoteok import search_remoteok_jobs
 
@@ -63,7 +64,6 @@ def discover_jobs(
     for source_name, search_function in sources:
         try:
             source_jobs = search_function()
-
             fetched_jobs.extend(source_jobs)
             source_results[source_name] = len(source_jobs)
 
@@ -82,6 +82,8 @@ def discover_jobs(
     ]
 
     saved_count = 0
+    analyzed_count = 0
+    analysis_errors = {}
 
     try:
         for job_data in filtered_jobs:
@@ -94,8 +96,25 @@ def discover_jobs(
             if existing_job:
                 continue
 
-            db.add(Job(**job_data))
+            job = Job(**job_data)
+            db.add(job)
+            db.flush()
+
             saved_count += 1
+
+            if job.description and job.description.strip():
+                try:
+                    analyze_and_save_job(db, job)
+                    analyzed_count += 1
+
+                except Exception as exc:
+                    db.rollback()
+                    analysis_errors[job.job_url] = str(exc)
+
+                    # Save the original job even if Gemini fails.
+                    job = Job(**job_data)
+                    db.add(job)
+                    db.flush()
 
         db.commit()
 
@@ -107,6 +126,8 @@ def discover_jobs(
         "fetched_count": len(fetched_jobs),
         "filtered_count": len(filtered_jobs),
         "saved_count": saved_count,
+        "analyzed_count": analyzed_count,
         "sources": source_results,
         "source_errors": source_errors,
+        "analysis_errors": analysis_errors,
     }
