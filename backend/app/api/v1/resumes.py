@@ -20,6 +20,10 @@ from app.models.user import User
 from app.models.resume import Resume
 from app.schemas.resume import ResumeResponse
 
+from app.models.candidate_profile import CandidateProfile
+from app.schemas.candidate_profile import CandidateProfileResponse
+from app.services.resume_analyzer import analyze_resume_text
+
 router = APIRouter(prefix="/resumes", tags=["Resumes"])
 
 UPLOAD_DIR = Path("uploads/resumes")
@@ -232,3 +236,93 @@ def parse_resume(
         "extracted_text": extracted_text,
     }
 
+
+@router.post(
+    "/{resume_id}/analyze",
+    response_model=CandidateProfileResponse,
+)
+def analyze_uploaded_resume(
+    resume_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    resume = (
+        db.query(Resume)
+        .filter(
+            Resume.id == resume_id,
+            Resume.user_id == current_user.id,
+        )
+        .first()
+    )
+
+    if resume is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Resume not found",
+        )
+
+    file_path = Path(resume.storage_path)
+
+    if not file_path.is_file():
+        raise HTTPException(
+            status_code=404,
+            detail="Resume file not found",
+        )
+
+    # Extract text if the resume has not been parsed yet.
+    if not resume.extracted_text:
+        try:
+            resume.extracted_text = extract_resume_text(str(file_path))
+        except Exception:
+            raise HTTPException(
+                status_code=422,
+                detail="Could not extract text from this PDF",
+            )
+
+    if not resume.extracted_text:
+        raise HTTPException(
+            status_code=422,
+            detail="No readable text found in this PDF",
+        )
+
+    # Analyze resume using Gemini.
+    try:
+        profile_data = analyze_resume_text(resume.extracted_text)
+    except Exception:
+        raise HTTPException(
+            status_code=502,
+            detail="Resume analysis failed. Please try again.",
+        )
+
+    # Find existing candidate profile.
+    profile = (
+        db.query(CandidateProfile)
+        .filter(
+            CandidateProfile.user_id == current_user.id
+        )
+        .first()
+    )
+
+    if profile is None:
+        profile = CandidateProfile(
+            user_id=current_user.id,
+            **profile_data,
+        )
+        db.add(profile)
+    else:
+        # Update only fields that contain extracted information.
+        for field, value in profile_data.items():
+            if value:
+                setattr(profile, field, value)
+
+    try:
+        db.commit()
+        db.refresh(profile)
+    except Exception:
+        db.rollback()
+        raise HTTPException(
+            status_code=500,
+            detail="Could not save candidate profile",
+        )
+
+    return profile

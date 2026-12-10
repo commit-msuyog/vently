@@ -3,10 +3,10 @@ from sqlalchemy.orm import Session
 
 from app.models.candidate_profile import CandidateProfile
 from app.models.job import Job
-
-
-def normalize_skill(skill: str) -> str:
-    return skill.strip().lower()
+from app.services.skill_normalizer import (
+    normalize_skill,
+    normalize_skills,
+)
 
 
 def calculate_job_match(
@@ -18,24 +18,19 @@ def calculate_job_match(
         f"{job.description or ''}"
     ).lower()
 
-    normalized_skills = {
-        normalize_skill(skill)
-        for skill in candidate_skills
-        if isinstance(skill, str) and skill.strip()
-    }
+    normalized_skills = normalize_skills(candidate_skills)
 
     matched_skills = [
         skill
-        for skill in normalized_skills
+        for skill in sorted(normalized_skills)
         if skill in searchable_text
     ]
 
-    if not normalized_skills:
-        match_score = 0.0
-    else:
-        match_score = (
-            len(matched_skills) / len(normalized_skills)
-        ) * 100
+    match_score = (
+        len(matched_skills) / len(normalized_skills) * 100
+        if normalized_skills
+        else 0.0
+    )
 
     return {
         "job_id": job.id,
@@ -61,18 +56,20 @@ def get_matched_jobs(
     if not profile:
         return []
 
-    candidate_skills = profile.skills or []
-
     jobs = db.query(Job).all()
 
     matched_jobs = [
-        calculate_job_match(candidate_skills, job)
+        calculate_job_match(profile.skills or [], job)
         for job in jobs
     ]
 
-    matched_jobs.sort(
+    matched_jobs = [
+        job for job in matched_jobs
+        if job["match_score"] > 0
+    ]
+
+    return sorted(
+        matched_jobs,
         key=lambda job: job["match_score"],
         reverse=True,
     )
-
-    return matched_jobs
