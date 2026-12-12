@@ -1,13 +1,11 @@
+import re
 
 from sqlalchemy.orm import Session
 
 from app.models.candidate_profile import CandidateProfile
 from app.models.job import Job
 from app.models.job_analysis import JobAnalysis
-from app.services.skill_normalizer import (
-    normalize_skill,
-    normalize_skills,
-)
+from app.services.skill_normalizer import normalize_skills
 
 
 def calculate_skill_score(
@@ -56,31 +54,98 @@ def calculate_experience_score(
     return None
 
 
+
+import re
+
+from app.services.skill_normalizer import normalize_skills
+
+
 def calculate_role_score(
     candidate_experience: list[dict],
     job_title: str,
-) -> float:
+    job_description: str = "",
+) -> dict:
     if not candidate_experience:
-        return 0.0
+        return {
+            "score": 0.0,
+            "relevant_projects": [],
+            "matched_terms": [],
+        }
 
-    candidate_titles = [
-        normalize_skill(item.get("job_title", ""))
-        for item in candidate_experience
-        if isinstance(item, dict) and item.get("job_title")
+    candidate_projects = []
+
+    for item in candidate_experience:
+        if not isinstance(item, dict):
+            continue
+
+        project_text = " ".join([
+            str(item.get("job_title") or ""),
+            str(item.get("company") or ""),
+            str(item.get("description") or ""),
+        ])
+
+        if project_text.strip():
+            candidate_projects.append({
+                "name": item.get("company") or item.get("job_title"),
+                "text": project_text.lower(),
+            })
+
+    job_text = f"{job_title or ''} {job_description or ''}".lower()
+
+    # Extract meaningful terms from the job title and description.
+    job_terms = set(
+        re.findall(r"[a-zA-Z][a-zA-Z0-9+#.-]{2,}", job_text)
+    )
+
+    stop_words = {
+        "the", "and", "for", "with", "from", "this",
+        "that", "you", "your", "our", "are", "will",
+        "have", "has", "years", "year", "work", "team",
+        "job", "role", "developer", "engineer", "experience",
+        "skills", "required", "preferred",
+    }
+
+    job_terms -= stop_words
+
+    if not job_terms:
+        return {
+            "score": 0.0,
+            "relevant_projects": [],
+            "matched_terms": [],
+        }
+
+    project_text = " ".join(
+        project["text"] for project in candidate_projects
+    )
+
+    matched_terms = sorted(
+        term for term in job_terms
+        if re.search(
+            rf"(?<![a-zA-Z0-9]){re.escape(term)}(?![a-zA-Z0-9])",
+            project_text,
+        )
+    )
+
+    score = len(matched_terms) / len(job_terms) * 100
+
+    relevant_projects = [
+        project["name"]
+        for project in candidate_projects
+        if project["name"]
+        and any(
+            re.search(
+                rf"(?<![a-zA-Z0-9]){re.escape(term)}(?![a-zA-Z0-9])",
+                project["text"],
+            )
+            for term in matched_terms
+        )
     ]
 
-    normalized_job_title = normalize_skill(job_title)
-
-    if not candidate_titles:
-        return 0.0
-
-    if any(
-        normalized_job_title in title or title in normalized_job_title
-        for title in candidate_titles
-    ):
-        return 100.0
-
-    return 0.0
+    return {
+        "score": round(score, 2),
+        "relevant_projects": relevant_projects,
+        "matched_terms": matched_terms,
+    }
 
 
 def calculate_location_score(
@@ -132,10 +197,13 @@ def calculate_job_match(
         analysis.minimum_experience_years,
     )
 
-    role_score = calculate_role_score(
-        profile.experience or [],
-        analysis.job_title or job.title,
+    role_result = calculate_role_score(
+        candidate_experience=profile.experience or [],
+        job_title=analysis.job_title or job.title,
+        job_description=job.description or "",
     )
+
+    role_score = role_result["score"]
 
     location_score = calculate_location_score(
         profile.location,
@@ -184,6 +252,8 @@ def calculate_job_match(
         "missing_required_skills": skills["missing_required_skills"],
         "matched_preferred_skills": skills["matched_preferred_skills"],
         "missing_preferred_skills": skills["missing_preferred_skills"],
+        "relevant_projects": role_result["relevant_projects"],
+        "matched_role_terms": role_result["matched_terms"],
     }
 
 
