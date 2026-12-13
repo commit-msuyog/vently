@@ -1,33 +1,99 @@
 
 import re
+import unicodedata
 
 
 SKILL_ALIASES = {
+    # Programming languages
+    "js": "javascript",
+    "javascript": "javascript",
+    "ts": "typescript",
+    "typescript": "typescript",
+    "golang": "go",
+    "go lang": "go",
+    "go": "go",
+
+    # JavaScript ecosystem
+    "node": "node.js",
+    "nodejs": "node.js",
+    "node.js": "node.js",
+    "react.js": "react",
+    "reactjs": "react",
+    "react native": "react native",
+    "nextjs": "next.js",
+    "next js": "next.js",
+
+    # Python ecosystem
+    "py": "python",
     "sklearn": "scikit-learn",
     "scikit learn": "scikit-learn",
-    "opencv-python": "opencv",
+    "scikit-learn": "scikit-learn",
+    "pytorch": "pytorch",
+    "torch": "pytorch",
     "cv2": "opencv",
-    "js": "javascript",
-    "ts": "typescript",
+    "opencv-python": "opencv",
+
+    # Databases
+    "postgres": "postgresql",
+    "postgresql": "postgresql",
+    "mongo": "mongodb",
+    "mongo db": "mongodb",
+    "mysql": "mysql",
+
+    # Cloud and DevOps
+    "k8s": "kubernetes",
+    "amazon web services": "aws",
+    "google cloud platform": "gcp",
+    "continuous integration": "ci/cd",
+    "continuous delivery": "ci/cd",
+    "continuous deployment": "ci/cd",
+    "ci cd": "ci/cd",
+
+    # AI / ML
+    "llm": "llms",
+    "large language model": "llms",
+    "large language models": "llms",
+    "yolo": "yolov8",
+    "yolo v8": "yolov8",
+    "tensorflow": "tensorflow",
+    "tf": "tensorflow",
+
+    # APIs
     "rest api": "rest apis",
     "restful api": "rest apis",
     "restful apis": "rest apis",
-    "llm": "llms",
-    "large language models": "llms",
-    "yolo": "yolov8",
 }
 
 
 def normalize_skill(skill: str) -> str:
-    normalized = re.sub(r"\s+", " ", skill.strip().lower())
-    return SKILL_ALIASES.get(normalized, normalized)
+    if not isinstance(skill, str):
+        return ""
+
+    normalized = unicodedata.normalize("NFKC", skill)
+    normalized = normalized.strip().lower()
+    normalized = re.sub(r"\s+", " ", normalized)
+
+    # First try exact alias matching.
+    if normalized in SKILL_ALIASES:
+        return SKILL_ALIASES[normalized]
+
+    # Normalize selected punctuation variants.
+    compact = re.sub(r"[\s._-]+", "", normalized)
+
+    for alias, canonical in SKILL_ALIASES.items():
+        alias_compact = re.sub(r"[\s._-]+", "", alias)
+
+        if compact == alias_compact:
+            return canonical
+
+    return normalized
 
 
 def normalize_skills(skills: list[str]) -> set[str]:
     return {
-        normalize_skill(skill)
+        normalized
         for skill in skills
-        if isinstance(skill, str) and skill.strip()
+        if (normalized := normalize_skill(skill))
     }
 
 

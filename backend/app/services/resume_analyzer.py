@@ -42,6 +42,20 @@ def analyze_resume_text(resume_text: str) -> dict:
     - Use empty lists for missing skills, experience, or education.
     - Keep experience and education as structured objects.
 
+    Experience classification:
+    - Full-time employment → full_time
+    - Internship → internship
+    - Freelance work → freelance
+    - Contract employment → contract
+    - Open-source contributions → open_source
+    - Personal projects → personal_project
+    - College or academic projects → academic_project
+    - If the type cannot be determined, use personal_project only when it is clearly a project.
+    - Never assume employment type from job title alone.
+    - Never invent start or end dates.
+    - Use YYYY-MM-DD only when the exact date is known.
+    - If only a year is available, use null for the date.
+
     Resume:
     {resume_text}
     """
@@ -70,14 +84,31 @@ def analyze_resume_text(resume_text: str) -> dict:
                                     "properties": {
                                         "job_title": {"type": "STRING", "nullable": True},
                                         "company": {"type": "STRING", "nullable": True},
+                                        "experience_type": {
+                                            "type": "STRING",
+                                            "enum": [
+                                                "full_time",
+                                                "internship",
+                                                "freelance",
+                                                "contract",
+                                                "open_source",
+                                                "personal_project",
+                                                "academic_project",
+                                            ],
+                                        },
                                         "location": {"type": "STRING", "nullable": True},
                                         "start_date": {"type": "STRING", "nullable": True},
                                         "end_date": {"type": "STRING", "nullable": True},
                                         "description": {"type": "STRING", "nullable": True},
                                     },
                                     "required": [
-                                        "job_title", "company", "location",
-                                        "start_date", "end_date", "description",
+                                        "job_title",
+                                        "company",
+                                        "experience_type",
+                                        "location",
+                                        "start_date",
+                                        "end_date",
+                                        "description",
                                     ],
                                 },
                             },
