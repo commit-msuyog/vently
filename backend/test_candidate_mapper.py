@@ -5,9 +5,24 @@ from app.services.browser.candidate_data_mapper import get_candidate_data
 
 db = SessionLocal()
 
+from app.models.user import User
+from app.models.candidate_profile import CandidateProfile
+
+print("\nALL USERS:")
+for user in db.query(User).all():
+    print(user.id, user.email)
+
+print("\nALL CANDIDATE PROFILES:")
+for profile in db.query(CandidateProfile).all():
+    print(
+        "Profile ID:", profile.id,
+        "User ID:", profile.user_id,
+        "Phone:", profile.phone
+    )
+
 try:
     # Replace with your own registered user ID.
-    user_id = 1
+    user_id = 4
 
     candidate = get_candidate_data(
         db=db,

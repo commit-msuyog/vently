@@ -27,6 +27,10 @@ def get_candidate_data(
         .filter(CandidateProfile.user_id == user_id)
         .first()
     )
+    print("DEBUG user_id:", user_id)
+    print("DEBUG profile:", profile)
+    print("DEBUG profile user_id:", profile.user_id if profile else None)
+    print("DEBUG phone:", profile.phone if profile else None)
 
     resume_query = db.query(Resume).filter(
         Resume.user_id == user_id
