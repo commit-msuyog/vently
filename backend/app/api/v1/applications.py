@@ -10,9 +10,13 @@ from app.models.user import User
 from app.schemas.application import (
     ApplicationCreate,
     ApplicationResponse,
+    ApplicationStatusUpdate,
+    ApplicationReviewUpdate,
 )
 
 from app.schemas.application import ApplicationStatusUpdate
+from app.schemas.application import ApplicationCoverLetterUpdate
+
 
 router = APIRouter(
     prefix="/applications",
@@ -113,6 +117,132 @@ def update_application_status(
 
     if request.status == "applied" and not application.applied_at:
         application.applied_at = datetime.now(timezone.utc)
+
+    db.commit()
+    db.refresh(application)
+
+    return application
+
+
+@router.patch(
+    "/{application_id}/review",
+    response_model=ApplicationResponse,
+)
+def review_application(
+    application_id: int,
+    request: ApplicationReviewUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    application = (
+        db.query(Application)
+        .filter(
+            Application.id == application_id,
+            Application.user_id == current_user.id,
+        )
+        .first()
+    )
+
+    if not application:
+        raise HTTPException(
+            status_code=404,
+            detail="Application not found",
+        )
+
+    if application.review_status != "pending_review":
+        raise HTTPException(
+            status_code=409,
+            detail="Application is not awaiting review",
+        )
+
+    if request.review_status == "approved":
+        if not application.generated_cover_letter or not application.generated_cover_letter.strip():
+            raise HTTPException(
+                status_code=422,
+                detail="Approved cover letter is required",
+            )
+
+        application.approved_cover_letter = (
+            application.generated_cover_letter.strip()
+        )
+
+    else:
+        application.approved_cover_letter = None
+
+    application.review_status = request.review_status
+    application.reviewed_at = datetime.now(timezone.utc)
+
+    db.commit()
+    db.refresh(application)
+
+    return application
+
+
+
+@router.get(
+    "/{application_id}",
+    response_model=ApplicationResponse,
+)
+def get_application_details(
+    application_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    application = (
+        db.query(Application)
+        .filter(
+            Application.id == application_id,
+            Application.user_id == current_user.id,
+        )
+        .first()
+    )
+
+    if not application:
+        raise HTTPException(
+            status_code=404,
+            detail="Application not found",
+        )
+
+    return application
+
+@router.patch(
+    "/{application_id}/cover-letter",
+    response_model=ApplicationResponse,
+)
+def update_application_cover_letter(
+    application_id: int,
+    request: ApplicationCoverLetterUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    application = (
+        db.query(Application)
+        .filter(
+            Application.id == application_id,
+            Application.user_id == current_user.id,
+        )
+        .first()
+    )
+
+    if not application:
+        raise HTTPException(
+            status_code=404,
+            detail="Application not found",
+        )
+
+    if application.review_status != "pending_review":
+        raise HTTPException(
+            status_code=409,
+            detail="Application is not awaiting review.",
+        )
+
+    if not request.cover_letter.strip():
+        raise HTTPException(
+            status_code=422,
+            detail="Cover letter cannot be empty.",
+        )
+
+    application.generated_cover_letter = request.cover_letter.strip()
 
     db.commit()
     db.refresh(application)

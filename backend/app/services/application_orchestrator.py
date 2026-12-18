@@ -1,4 +1,3 @@
-
 from sqlalchemy.orm import Session
 
 from app.models.job import Job
@@ -8,6 +7,7 @@ from app.services.browser.candidate_data_mapper import get_candidate_data
 from app.services.browser.field_matcher import match_candidate_data
 from app.services.browser.form_filler import fill_application_form
 from app.services.cover_letter_generator import generate_cover_letter
+from app.models.application import Application
 
 
 class ApplicationOrchestrator:
@@ -122,8 +122,45 @@ class ApplicationOrchestrator:
                 for mapping in mappings
                 if mapping["requires_review"]
             ]
+            # 8. Save preparation results in the database.
+            application = (
+                self.db.query(Application)
+                .filter(
+                    Application.user_id == user_id,
+                    Application.job_id == job_id,
+                )
+                .first()
+            )
 
-            # 8. Return preparation report.
+            if application is None:
+                application = Application(
+                    user_id=user_id,
+                    job_id=job_id,
+                    status="saved",
+                )
+                self.db.add(application)
+
+            application.application_url = url
+            application.generated_cover_letter = cover_letter
+            application.approved_cover_letter = None
+            application.review_status = "pending_review"
+            application.reviewed_at = None
+
+            application.preparation_data = {
+                "page": {
+                    "title": page_info["title"],
+                    "url": page_info["url"],
+                },
+                "forms_detected": page_info["form_count"],
+                "total_fields_detected": len(mappings),
+                "fill_result": fill_result,
+                "review_fields": review_fields,
+            }
+
+            self.db.commit()
+            self.db.refresh(application)
+
+            # 9. Return preparation report.
             return {
                 "status": "prepared",
                 "message": "Application prepared for candidate review.",
@@ -147,6 +184,7 @@ class ApplicationOrchestrator:
                 "review_required": len(review_fields),
                 "review_fields": review_fields,
                 "submission_status": "not_submitted",
+                "application_id": application.id,
             }
 
         except Exception:
