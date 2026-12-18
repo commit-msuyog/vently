@@ -1,9 +1,50 @@
-
+from datetime import date
 from sqlalchemy.orm import Session
 
 from app.models.user import User
 from app.models.candidate_profile import CandidateProfile
 from app.models.resume import Resume
+
+def calculate_total_experience(experience: list) -> float:
+    """Calculate professional experience in years."""
+
+    total_days = 0
+
+    eligible_types = {
+        "full_time",
+        "contract",
+        "freelance",
+    }
+
+    today = date.today()
+
+    for item in experience:
+        if item.get("experience_type") not in eligible_types:
+            continue
+
+        start = item.get("start_date")
+        end = item.get("end_date")
+
+        if not start:
+            continue
+
+        try:
+            start_date = date.fromisoformat(start)
+            end_date = (
+                date.fromisoformat(end)
+                if end else today
+            )
+
+            if end_date > today:
+                end_date = today
+
+            if end_date > start_date:
+                total_days += (end_date - start_date).days
+
+        except (ValueError, TypeError):
+            continue
+
+    return round(total_days / 365.25, 1)
 
 
 def get_candidate_data(
@@ -27,10 +68,6 @@ def get_candidate_data(
         .filter(CandidateProfile.user_id == user_id)
         .first()
     )
-    print("DEBUG user_id:", user_id)
-    print("DEBUG profile:", profile)
-    print("DEBUG profile user_id:", profile.user_id if profile else None)
-    print("DEBUG phone:", profile.phone if profile else None)
 
     resume_query = db.query(Resume).filter(
         Resume.user_id == user_id
@@ -58,6 +95,8 @@ def get_candidate_data(
         "skills": profile.skills if profile else [],
         "experience": profile.experience if profile else [],
         "education": profile.education if profile else [],
+        "total_experience": calculate_total_experience(
+            profile.experience if profile else []),
 
         "resume": {
             "id": resume.id,
