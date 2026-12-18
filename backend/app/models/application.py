@@ -1,4 +1,4 @@
-
+from sqlalchemy import JSON
 from datetime import datetime
 
 from sqlalchemy import (
@@ -69,4 +69,34 @@ class Application(Base):
         DateTime(timezone=True),
         server_default=func.now(),
         nullable=False,
+    )
+    generated_cover_letter: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
+
+    approved_cover_letter: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
+
+    review_status: Mapped[str] = mapped_column(
+        String(50),
+        default="not_started",
+        nullable=False,
+    )
+
+    reviewed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+    preparation_data: Mapped[dict | None] = mapped_column(
+        JSON,
+        nullable=True,
+    )
+    
+    application_url: Mapped[str | None] = mapped_column(
+        String(1000),
+        nullable=True,
     )

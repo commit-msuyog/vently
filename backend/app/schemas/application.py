@@ -1,4 +1,3 @@
-
 from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict
@@ -18,6 +17,11 @@ class ApplicationResponse(BaseModel):
     applied_at: datetime | None = None
     notes: str | None = None
     created_at: datetime
+    generated_cover_letter: str | None = None
+    approved_cover_letter: str | None = None
+    review_status: str
+    reviewed_at: datetime | None = None
+    preparation_data: dict | None = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -30,3 +34,14 @@ class ApplicationStatusUpdate(BaseModel):
         "offer",
         "withdrawn",
     ]
+
+class ApplicationReviewUpdate(BaseModel):
+    review_status: Literal[
+        "approved",
+        "rejected",
+    ]
+
+    approved_cover_letter: str | None = None
+
+class ApplicationCoverLetterUpdate(BaseModel):
+    cover_letter: str
