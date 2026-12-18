@@ -30,11 +30,15 @@ def classify_field(field: dict) -> str:
         return "email"
 
     if field_type == "tel" or any(
-        word in searchable_text for word in ["phone", "mobile", "contact number"]
+        word in searchable_text
+        for word in ["phone", "mobile", "contact number"]
     ):
         return "phone"
 
-    if any(word in searchable_text for word in ["full name", "your name", "candidate name"]):
+    if any(
+        word in searchable_text
+        for word in ["full name", "your name", "candidate name"]
+    ):
         return "full_name"
 
     if "first name" in searchable_text:
@@ -43,13 +47,19 @@ def classify_field(field: dict) -> str:
     if "last name" in searchable_text:
         return "last_name"
 
-    if any(word in searchable_text for word in ["cover letter", "why do you want"]):
+    if any(
+        word in searchable_text
+        for word in ["cover letter", "why do you want"]
+    ):
         return "cover_letter"
 
-    if any(word in searchable_text for word in ["linkedin"]):
+    if "linkedin" in searchable_text:
         return "linkedin"
 
-    if any(word in searchable_text for word in ["portfolio", "personal website"]):
+    if any(
+        word in searchable_text
+        for word in ["portfolio", "personal website"]
+    ):
         return "portfolio"
 
     if tag == "textarea":
@@ -94,13 +104,16 @@ def inspect_page(page: Page) -> dict:
             field = fields.nth(field_index)
 
             field_data = {
-                "tag": field.evaluate("(element) => element.tagName.toLowerCase()"),
+                "tag": field.evaluate(
+                    "(element) => element.tagName.toLowerCase()"
+                ),
                 "type": field.get_attribute("type"),
                 "name": field.get_attribute("name"),
                 "id": field.get_attribute("id"),
                 "placeholder": field.get_attribute("placeholder"),
                 "required": field.get_attribute("required") is not None,
                 "label": "",
+                "options": [],
             }
 
             # Find an associated HTML label.
@@ -108,8 +121,24 @@ def inspect_page(page: Page) -> dict:
 
             if field_id:
                 label = page.locator(f'label[for="{field_id}"]')
+
                 if label.count():
-                    field_data["label"] = label.first.inner_text().strip()
+                    field_data["label"] = (
+                        label.first.inner_text().strip()
+                    )
+
+            # Extract dropdown options.
+            if field_data["tag"] == "select":
+                field_data["options"] = field.locator(
+                    "option"
+                ).evaluate_all(
+                    """options => options.map(option => ({
+                        text: option.innerText.trim(),
+                        value: option.value,
+                        selected: option.selected,
+                        disabled: option.disabled
+                    }))"""
+                )
 
             field_data["field_category"] = classify_field(field_data)
 

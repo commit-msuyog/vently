@@ -37,6 +37,14 @@ try:
     print("Phone:", candidate["phone"])
     print("Location:", candidate["location"])
     print("Resume:", candidate["resume"]["filename"] if candidate["resume"] else None)
+    print("Total Professional Experience:", candidate["total_experience"], "years")
+    print("\nEXPERIENCE RECORDS:")
+    for item in candidate["experience"]:
+        print({
+            "type": item.get("experience_type"),
+            "start_date": item.get("start_date"),
+            "end_date": item.get("end_date"),
+        })
 
 finally:
     db.close()

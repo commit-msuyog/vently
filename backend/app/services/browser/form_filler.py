@@ -4,14 +4,13 @@ from pathlib import Path
 from playwright.sync_api import Page
 
 
-# Vently's resume storage directory.
 RESUME_DIRECTORY = (
     Path(__file__).resolve().parents[3] / "uploads" / "resumes"
 ).resolve()
 
 
 def get_field_locator(page: Page, field: dict):
-    """Find a form field using a reliable selector."""
+    """Find a form field using its ID or name."""
 
     field_id = field.get("id")
     field_name = field.get("name")
@@ -26,12 +25,11 @@ def get_field_locator(page: Page, field: dict):
 
 
 def upload_resume(page: Page, field: dict, value: str) -> dict:
-    """Upload a resume from Vently's allowed storage directory."""
+    """Upload a resume from Vently's resume storage directory."""
 
     try:
         resume_path = Path(value).resolve()
 
-        # Prevent access to files outside resume storage.
         if not resume_path.is_relative_to(RESUME_DIRECTORY):
             return {
                 "status": "skipped",
@@ -78,19 +76,99 @@ def upload_resume(page: Page, field: dict, value: str) -> dict:
         }
 
 
+def select_dropdown_option(page: Page, field: dict, value: str) -> dict:
+    """Select a dropdown option using an exact value or label match."""
+
+    try:
+        locator = get_field_locator(page, field)
+
+        if locator is None or locator.count() != 1:
+            return {
+                "status": "skipped",
+                "reason": "Dropdown is missing or ambiguous.",
+            }
+
+        if not locator.is_visible() or not locator.is_enabled():
+            return {
+                "status": "skipped",
+                "reason": "Dropdown is not available.",
+            }
+
+        options = field.get("options", [])
+
+        matching_options = [
+            option for option in options
+            if (
+                option.get("value", "").strip().lower() == str(value).strip().lower()
+                or option.get("text", "").strip().lower() == str(value).strip().lower()
+            )
+            and not option.get("disabled", False)
+            and option.get("value", "") != ""
+        ]
+
+        if len(matching_options) != 1:
+            return {
+                "status": "skipped",
+                "reason": "No unique matching dropdown option.",
+            }
+
+        selected_option = matching_options[0]
+
+        locator.select_option(value=selected_option["value"])
+
+        return {
+            "status": "selected",
+            "selected_text": selected_option["text"],
+            "selected_value": selected_option["value"],
+        }
+
+    except Exception as exc:
+        return {
+            "status": "failed",
+            "reason": str(exc),
+        }
+
+
+
 def fill_application_form(
     page: Page,
     mappings: list[dict],
+    approved_cover_letter: str | None = None,
 ) -> dict:
-    """Fill supported application fields and upload resumes."""
+    """Fill supported fields and upload resumes."""
 
     results = []
 
     for mapping in mappings:
         field = mapping["field"]
         value = mapping.get("value")
+        field_category = mapping.get("candidate_key")
 
-        if not mapping.get("matched") or mapping.get("requires_review"):
+        # Cover letter is filled only after explicit approval.
+        if field_category == "cover_letter":
+            if not approved_cover_letter:
+                results.append({
+                    "field": field,
+                    "status": "skipped",
+                    "reason": "Cover letter approval required.",
+                })
+                continue
+
+            value = approved_cover_letter
+
+        elif field_category in {
+            "manual_review",
+            "checkbox_review",
+            "radio_review",
+        }:
+            results.append({
+                "field": field,
+                "status": "skipped",
+                "reason": "Manual review required.",
+            })
+            continue
+
+        elif not mapping.get("matched") or mapping.get("requires_review"):
             results.append({
                 "field": field,
                 "status": "skipped",
@@ -98,23 +176,24 @@ def fill_application_form(
             })
             continue
 
+        if field.get("type") == "file":
+            result = upload_resume(page, field, value)
+            results.append({"field": field, **result})
+            continue
+
+        if field.get("tag") == "select":
+            result = select_dropdown_option(page, field, value)
+            results.append({"field": field, **result})
+            continue
+
         try:
-            if field.get("type") == "file":
-                result = upload_resume(page, field, value)
-
-                results.append({
-                    "field": field,
-                    **result,
-                })
-                continue
-
             locator = get_field_locator(page, field)
 
             if locator is None or locator.count() != 1:
                 results.append({
                     "field": field,
                     "status": "skipped",
-                    "reason": "Field selector is missing or ambiguous.",
+                    "reason": "Field is missing or ambiguous.",
                 })
                 continue
 
@@ -122,7 +201,7 @@ def fill_application_form(
                 results.append({
                     "field": field,
                     "status": "skipped",
-                    "reason": "Field is not visible or enabled.",
+                    "reason": "Field is not available.",
                 })
                 continue
 
@@ -144,6 +223,7 @@ def fill_application_form(
         "total_fields": len(mappings),
         "filled": sum(r["status"] == "filled" for r in results),
         "uploaded": sum(r["status"] == "uploaded" for r in results),
+        "selected": sum(r["status"] == "selected" for r in results),
         "skipped": sum(r["status"] == "skipped" for r in results),
         "failed": sum(r["status"] == "failed" for r in results),
         "results": results,

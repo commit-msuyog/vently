@@ -39,7 +39,13 @@ def identify_field(field: dict) -> str:
         field.get("label") or "",
     ]))
 
-    if category in {"hidden", "submit", "checkbox", "radio"}:
+    if category == "checkbox":
+        return "checkbox_review"
+
+    if category == "radio":
+        return "radio_review"
+
+    if category in {"hidden", "submit"}:
         return "manual_review"
 
     if category == "resume_upload":
@@ -70,6 +76,8 @@ def identify_field(field: dict) -> str:
         return "last_name"
 
     if category == "dropdown":
+        if "experience" in searchable_text or "years" in searchable_text:
+            return "experience"
         return "manual_review"
 
     if category == "long_text":
@@ -79,6 +87,35 @@ def identify_field(field: dict) -> str:
         return "location"
 
     return "manual_review"
+
+
+def match_experience_option(experience, options):
+    if experience is None:
+        return None
+
+    experience = float(experience)
+
+    for option in options:
+        text = f"{option.get('text', '')} {option.get('value', '')}".lower()
+
+        if option.get("disabled") or not option.get("value"):
+            continue
+
+        if "fresher" in text and experience == 0:
+            return option["value"]
+
+        if "5+" in text and experience >= 5:
+            return option["value"]
+
+        match = re.search(r"(\d+)\s*[-–]\s*(\d+)", text)
+
+        if match:
+            minimum, maximum = map(int, match.groups())
+
+            if minimum <= experience < maximum:
+                return option["value"]
+
+    return None
 
 
 def match_candidate_data(
@@ -118,12 +155,25 @@ def match_candidate_data(
 
     elif field_key == "cover_letter":
         candidate_value = None
+    elif field_key == "experience":
+        candidate_value = match_experience_option(
+            candidate_data.get("total_experience"),
+            field.get("options", [])
+        )
+    elif field_key == "checkbox_review":
+        candidate_value = None
+
+    elif field_key == "radio_review":
+        candidate_value = None
+    
 
     return {
         "field": field,
         "candidate_key": field_key,
         "value": candidate_value,
         "matched": candidate_value is not None,
-        "requires_review": field_key == "manual_review"
-        or candidate_value is None,
+        "requires_review": (
+            field_key in {"manual_review", "checkbox_review", "radio_review"}
+            or candidate_value is None
+        )
     }
