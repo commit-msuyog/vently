@@ -25,3 +25,7 @@ Thumbs.db
 
 # Uploaded user files
 backend/uploads/
+
+# Test screenshots (can contain personal data)
+backend/screenshots/
+backend/*.png
