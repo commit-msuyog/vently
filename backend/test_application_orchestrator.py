@@ -19,7 +19,7 @@ try:
         print(f"ID: {job.id} | {job.title} | {job.company}")
 
     # 2. Prepare application.
-    html_path = Path("test_application.html").resolve()
+    html_path = Path("tests/fixtures/test_application.html").resolve()
     url = html_path.as_uri()
 
     result = orchestrator.prepare_application(

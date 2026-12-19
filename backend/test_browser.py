@@ -1,3 +1,4 @@
+from pathlib import Path
 
 from app.services.browser.browser_manager import BrowserManager
 
@@ -12,7 +13,8 @@ try:
     print("Page title:", page.title())
     print("Page URL:", page.url)
 
-    manager.take_screenshot(page, "browser_test.png")
+    Path("screenshots").mkdir(exist_ok=True)
+    manager.take_screenshot(page, "screenshots/browser_test.png")
 
     print("Screenshot saved successfully!")
 
