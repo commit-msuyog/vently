@@ -53,7 +53,7 @@ try:
     # 3. Open test application page.
     orchestrator.browser_manager.start()
     orchestrator.page = orchestrator.browser_manager.open_page(
-        Path("test_application.html").resolve().as_uri()
+        Path("tests/fixtures/test_application.html").resolve().as_uri()
     )
 
     page_info = inspect_page(orchestrator.page)

@@ -21,7 +21,7 @@ try:
 
     page = manager.browser.new_page()
 
-    html_path = Path("test_application.html").resolve()
+    html_path = Path("tests/fixtures/test_application.html").resolve()
     page.goto(html_path.as_uri())
 
     inspection = inspect_page(page)
@@ -40,7 +40,8 @@ try:
     print("=" * 40)
     print(result)
 
-    manager.take_screenshot(page, "filled_application.png")
+    Path("screenshots").mkdir(exist_ok=True)
+    manager.take_screenshot(page, "screenshots/filled_application.png")
 
     print("\nFilled form values:")
 
