@@ -1,4 +1,5 @@
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import settings
 from app.api.v1.users import router as users_router
@@ -11,6 +12,15 @@ app = FastAPI(
     description="An open-source job application automation platform.",
     version=settings.app_version,
     debug=settings.debug,
+)
+
+# Frontend origins allowed to call the API (token goes in the
+# Authorization header, so cookies/credentials are not needed)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.cors_origin_list,
+    allow_methods=["*"],
+    allow_headers=["*"],
 )
 
 # Register API routers
