@@ -13,6 +13,14 @@ class Settings(BaseSettings):
     algorithm: str = "HS256"
     access_token_expire_minutes: int = 30
 
+    # false = Chromium window opens on this machine (local use)
+    # true = no window (docker / servers)
+    playwright_headless: bool = False
+
+    # application URLs pointing to localhost/private IPs are blocked
+    # unless this is true (only for local testing)
+    allow_local_application_urls: bool = False
+
     # comma separated list, e.g. http://localhost:3000,http://localhost:5173
     cors_origins: str = "http://localhost:3000,http://localhost:5173"
 

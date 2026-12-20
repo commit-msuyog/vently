@@ -100,3 +100,30 @@ class Application(Base):
         String(1000),
         nullable=True,
     )
+
+    # background task state, so the frontend can poll
+    # preparation_status: not_started, running, prepared, failed
+    preparation_status: Mapped[str] = mapped_column(
+        String(50),
+        default="not_started",
+        server_default="not_started",
+        nullable=False,
+    )
+
+    preparation_error: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
+
+    # fill_status: not_started, running, filled, failed
+    fill_status: Mapped[str] = mapped_column(
+        String(50),
+        default="not_started",
+        server_default="not_started",
+        nullable=False,
+    )
+
+    fill_error: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )

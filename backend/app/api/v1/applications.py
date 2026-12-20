@@ -6,13 +6,18 @@ from app.api.dependencies import get_current_user
 from app.db.dependencies import get_db
 from app.models.application import Application
 from app.models.job import Job
+from app.models.resume import Resume
 from app.models.user import User
 from app.schemas.application import (
     ApplicationCreate,
     ApplicationResponse,
     ApplicationStatusUpdate,
     ApplicationReviewUpdate,
+    ApplicationPrepareRequest,
 )
+from app.services.application_tasks import run_fill, run_prepare
+from app.services.browser.worker import run_in_browser_thread
+from app.services.url_validation import validate_application_url
 
 from app.schemas.application import ApplicationStatusUpdate
 from app.schemas.application import ApplicationCoverLetterUpdate
@@ -246,5 +251,137 @@ def update_application_cover_letter(
 
     db.commit()
     db.refresh(application)
+
+    return application
+
+
+@router.post(
+    "/{job_id}/prepare",
+    response_model=ApplicationResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+def prepare_job_application(
+    job_id: int,
+    request: ApplicationPrepareRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Start preparing an application. Poll GET /applications/{id}."""
+
+    job = db.query(Job).filter(Job.id == job_id).first()
+
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+
+    url = str(request.application_url) if request.application_url else job.job_url
+
+    try:
+        validate_application_url(url)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+
+    if request.resume_id is not None:
+        resume = (
+            db.query(Resume)
+            .filter(
+                Resume.id == request.resume_id,
+                Resume.user_id == current_user.id,
+            )
+            .first()
+        )
+
+        if not resume:
+            raise HTTPException(status_code=404, detail="Resume not found")
+
+    application = (
+        db.query(Application)
+        .filter(
+            Application.user_id == current_user.id,
+            Application.job_id == job_id,
+        )
+        .first()
+    )
+
+    if application is None:
+        application = Application(
+            user_id=current_user.id,
+            job_id=job_id,
+            status="saved",
+        )
+        db.add(application)
+        db.flush()
+
+    if "running" in (application.preparation_status, application.fill_status):
+        raise HTTPException(
+            status_code=409,
+            detail="This application is already being processed.",
+        )
+
+    application.preparation_status = "running"
+    application.preparation_error = None
+    application.fill_status = "not_started"
+    application.fill_error = None
+
+    db.commit()
+    db.refresh(application)
+
+    run_in_browser_thread(
+        run_prepare,
+        application.id,
+        current_user.id,
+        job_id,
+        url,
+        request.resume_id,
+    )
+
+    return application
+
+
+@router.post(
+    "/{application_id}/fill",
+    response_model=ApplicationResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+def fill_approved_application(
+    application_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Fill the form with the approved cover letter. Poll GET /applications/{id}."""
+
+    application = (
+        db.query(Application)
+        .filter(
+            Application.id == application_id,
+            Application.user_id == current_user.id,
+        )
+        .first()
+    )
+
+    if not application:
+        raise HTTPException(status_code=404, detail="Application not found")
+
+    if (
+        application.review_status != "approved"
+        or not application.approved_cover_letter
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail="Approve the cover letter before filling the form.",
+        )
+
+    if "running" in (application.preparation_status, application.fill_status):
+        raise HTTPException(
+            status_code=409,
+            detail="This application is already being processed.",
+        )
+
+    application.fill_status = "running"
+    application.fill_error = None
+
+    db.commit()
+    db.refresh(application)
+
+    run_in_browser_thread(run_fill, application.id, current_user.id)
 
     return application

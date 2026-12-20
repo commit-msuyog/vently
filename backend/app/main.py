@@ -1,3 +1,6 @@
+import logging
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -6,8 +9,26 @@ from app.api.v1.users import router as users_router
 from app.api.v1 import profile, resumes
 from app.api.v1.jobs import router as jobs_router
 from app.api.v1.applications import router as applications_router
+from app.services.application_tasks import reset_interrupted_tasks
+from app.services.browser.worker import shutdown_browser_worker
+
+logger = logging.getLogger(__name__)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    try:
+        reset_interrupted_tasks()
+    except Exception:
+        logger.warning("Could not reset interrupted tasks.", exc_info=True)
+
+    yield
+
+    shutdown_browser_worker()
+
 
 app = FastAPI(
+    lifespan=lifespan,
     title=settings.app_name,
     description="An open-source job application automation platform.",
     version=settings.app_version,

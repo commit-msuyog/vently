@@ -1,11 +1,17 @@
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import AnyHttpUrl, BaseModel, ConfigDict
 from typing import Literal
 
 
 class ApplicationCreate(BaseModel):
     notes: str | None = None
+
+
+class ApplicationPrepareRequest(BaseModel):
+    # defaults to the job's own url
+    application_url: AnyHttpUrl | None = None
+    resume_id: int | None = None
 
 
 class ApplicationResponse(BaseModel):
@@ -22,6 +28,10 @@ class ApplicationResponse(BaseModel):
     review_status: str
     reviewed_at: datetime | None = None
     preparation_data: dict | None = None
+    preparation_status: str
+    preparation_error: str | None = None
+    fill_status: str
+    fill_error: str | None = None
 
     model_config = ConfigDict(from_attributes=True)
 

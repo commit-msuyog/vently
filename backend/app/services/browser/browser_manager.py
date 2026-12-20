@@ -1,4 +1,5 @@
 
+from app.core.config import settings
 from playwright.sync_api import (
     Browser,
     Page,
@@ -16,7 +17,7 @@ class BrowserManager:
         """Launch Chromium."""
         self.playwright = sync_playwright().start()
         self.browser = self.playwright.chromium.launch(
-            headless=False
+            headless=settings.playwright_headless
         )
         return self.browser
 
