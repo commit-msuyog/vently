@@ -12,6 +12,7 @@ from app.schemas.job import (
     JobCreate,
     JobDiscoveryRequest,
     JobResponse,
+    MatchedJobResponse,
 )
 from app.services.job_discovery import discover_jobs
 from app.services.job_matching import get_matched_jobs
@@ -63,7 +64,7 @@ def list_jobs(
     )
 
 
-@router.get("/matched")
+@router.get("/matched", response_model=list[MatchedJobResponse])
 def get_user_matched_jobs(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),

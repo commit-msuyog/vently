@@ -161,15 +161,17 @@ def review_application(
         )
 
     if request.review_status == "approved":
-        if not application.generated_cover_letter or not application.generated_cover_letter.strip():
+        # the user's edited text wins, else the generated letter is approved
+        edited_letter = (request.approved_cover_letter or "").strip()
+        letter = edited_letter or (application.generated_cover_letter or "").strip()
+
+        if not letter:
             raise HTTPException(
                 status_code=422,
                 detail="Approved cover letter is required",
             )
 
-        application.approved_cover_letter = (
-            application.generated_cover_letter.strip()
-        )
+        application.approved_cover_letter = letter
 
     else:
         application.approved_cover_letter = None

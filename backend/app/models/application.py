@@ -11,7 +11,7 @@ from sqlalchemy import (
     UniqueConstraint,
     func,
 )
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.session import Base
 
@@ -127,3 +127,6 @@ class Application(Base):
         Text,
         nullable=True,
     )
+
+    # loaded together with the application, so lists need no extra queries
+    job: Mapped["Job"] = relationship("Job", lazy="joined")

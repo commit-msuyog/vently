@@ -1,7 +1,9 @@
 from datetime import datetime
 
-from pydantic import AnyHttpUrl, BaseModel, ConfigDict
+from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field
 from typing import Literal
+
+from app.schemas.job import JobSummary
 
 
 class ApplicationCreate(BaseModel):
@@ -18,6 +20,8 @@ class ApplicationResponse(BaseModel):
     id: int
     user_id: int
     job_id: int
+    job: JobSummary | None = None
+    application_url: str | None = None
     status: str
     match_score: float | None = None
     applied_at: datetime | None = None
@@ -51,7 +55,8 @@ class ApplicationReviewUpdate(BaseModel):
         "rejected",
     ]
 
-    approved_cover_letter: str | None = None
+    # edited text from the user; if empty, the generated letter is approved
+    approved_cover_letter: str | None = Field(default=None, max_length=10000)
 
 class ApplicationCoverLetterUpdate(BaseModel):
     cover_letter: str
