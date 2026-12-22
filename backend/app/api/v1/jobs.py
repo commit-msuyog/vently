@@ -101,6 +101,8 @@ def discover_job_listings(
             country=request.country,
             location=request.location,
             employment_type=request.employment_type,
+            greenhouse_boards=request.greenhouse_boards,
+            lever_sites=request.lever_sites,
         )
 
         return result

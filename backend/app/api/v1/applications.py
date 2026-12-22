@@ -18,6 +18,7 @@ from app.schemas.application import (
 from app.core.config import settings
 from app.services.application_tasks import run_fill, run_prepare
 from app.services.job_matching import get_job_match
+from app.services.job_sources.apply_urls import default_application_url
 from app.services.browser.worker import run_in_browser_thread
 from app.services.url_validation import validate_application_url
 
@@ -280,7 +281,11 @@ def prepare_job_application(
     if not job:
         raise HTTPException(status_code=404, detail="Job not found")
 
-    url = str(request.application_url) if request.application_url else job.job_url
+    url = (
+        str(request.application_url)
+        if request.application_url
+        else default_application_url(job.source_platform, job.job_url)
+    )
 
     try:
         validate_application_url(url)

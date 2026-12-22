@@ -1,9 +1,12 @@
 
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.models.job import Job
 from app.services.job_analyzer import analyze_and_save_job
+from app.services.job_sources.greenhouse import fetch_greenhouse_jobs
 from app.services.job_sources.himalayas import search_himalayas_jobs
+from app.services.job_sources.lever import fetch_lever_jobs
 from app.services.job_sources.remoteok import search_remoteok_jobs
 
 
@@ -42,6 +45,8 @@ def discover_jobs(
     country: str = "IN",
     location: str | None = None,
     employment_type: str | None = None,
+    greenhouse_boards: list[str] | None = None,
+    lever_sites: list[str] | None = None,
 ) -> dict:
     sources = [
         (
@@ -56,6 +61,25 @@ def discover_jobs(
             lambda: search_remoteok_jobs(query=query),
         ),
     ]
+
+    # company career boards: the request can name them, else the settings do
+    if greenhouse_boards is None:
+        greenhouse_boards = settings.greenhouse_board_list
+
+    if lever_sites is None:
+        lever_sites = settings.lever_site_list
+
+    for board in greenhouse_boards:
+        sources.append((
+            f"Greenhouse: {board}",
+            lambda board=board: fetch_greenhouse_jobs(board, query=query),
+        ))
+
+    for site in lever_sites:
+        sources.append((
+            f"Lever: {site}",
+            lambda site=site: fetch_lever_jobs(site, query=query),
+        ))
 
     fetched_jobs = []
     source_results = {}
@@ -116,7 +140,8 @@ def discover_jobs(
                     db.add(job)
                     db.flush()
 
-        db.commit()
+            # save each job now, a later failure must not undo earlier ones
+            db.commit()
 
     except Exception:
         db.rollback()

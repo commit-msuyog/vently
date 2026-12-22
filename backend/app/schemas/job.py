@@ -2,7 +2,10 @@ from datetime import datetime
 
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from app.services.job_sources.greenhouse import validate_board_token
+from app.services.job_sources.lever import validate_site_name
 
 
 class JobCreate(BaseModel):
@@ -23,11 +26,33 @@ class JobResponse(JobCreate):
     model_config = ConfigDict(from_attributes=True)
 
 
+
 class JobDiscoveryRequest(BaseModel):
     query: str
     country: str = "IN"
     location: str | None = None
     employment_type: str | None = None
+
+    # company career pages to search; if left out, GREENHOUSE_BOARDS and
+    # LEVER_SITES from the settings are used
+    greenhouse_boards: list[str] | None = Field(default=None, max_length=20)
+    lever_sites: list[str] | None = Field(default=None, max_length=20)
+
+    @field_validator("greenhouse_boards")
+    @classmethod
+    def check_boards(cls, value):
+        if value is None:
+            return None
+
+        return [validate_board_token(token) for token in value]
+
+    @field_validator("lever_sites")
+    @classmethod
+    def check_sites(cls, value):
+        if value is None:
+            return None
+
+        return [validate_site_name(site) for site in value]
 
 
 class JobSummary(BaseModel):
