@@ -1,7 +1,7 @@
 
 import requests
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import get_current_user
@@ -66,12 +66,25 @@ def list_jobs(
 
 @router.get("/matched", response_model=list[MatchedJobResponse])
 def get_user_matched_jobs(
+    eligible_only: bool = False,
+    apply_preferences: bool = False,
+    min_score: float | None = Query(default=None, ge=0, le=100),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    """Matches, best first. Filters are off by default.
+
+    eligible_only: hide jobs whose experience or batch you do not meet.
+    apply_preferences: also hide jobs outside your preferred job types,
+    locations and roles.
+    """
+
     return get_matched_jobs(
         db=db,
         user_id=current_user.id,
+        eligible_only=eligible_only,
+        apply_preferences=apply_preferences,
+        min_score=min_score,
     )
 
 

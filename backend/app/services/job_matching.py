@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 from app.models.candidate_profile import CandidateProfile
 from app.models.job import Job
 from app.models.job_analysis import JobAnalysis
+from app.services.job_eligibility import check_eligibility, check_preferences
 from app.services.skill_normalizer import (
     normalize_skill,
     normalize_skills,
@@ -339,14 +340,18 @@ def calculate_role_score(
     }
 
 def calculate_location_score(candidate_location: str | None, job_location: str | None) -> float:
-    if not candidate_location or not job_location:
+    if not job_location:
         return 0.0
 
-    candidate = candidate_location.strip().lower()
     job = job_location.strip().lower()
 
     if "remote" in job:
         return 100.0
+
+    if not candidate_location:
+        return 0.0
+
+    candidate = candidate_location.strip().lower()
 
     if candidate == job:
         return 100.0
@@ -356,13 +361,52 @@ def calculate_location_score(candidate_location: str | None, job_location: str |
 
     return 0.0
 
+def evaluate_fit(
+    profile: CandidateProfile,
+    job: Job,
+    analysis: JobAnalysis | None,
+) -> dict:
+    """Hard eligibility (experience, batch) and the candidate's preferences."""
+
+    experience = calculate_professional_experience(profile.experience or [])
+
+    eligibility = check_eligibility(
+        graduation_year=profile.graduation_year,
+        total_professional_months=experience["total_professional_months"],
+        minimum_experience_years=(
+            analysis.minimum_experience_years if analysis else None
+        ),
+        job_text=f"{job.title}\n{job.description or ''}",
+    )
+
+    preferences = check_preferences(
+        preferred_employment_types=profile.preferred_employment_types or [],
+        preferred_locations=profile.preferred_locations or [],
+        desired_roles=profile.desired_roles or [],
+        job_title=job.title,
+        employment_type=(
+            analysis.employment_type
+            if analysis and analysis.employment_type
+            else job.employment_type
+        ),
+        job_location=job.location,
+        work_arrangement=analysis.work_arrangement if analysis else None,
+    )
+
+    return {**eligibility, **preferences}
+
+
 def calculate_job_match(
     profile: CandidateProfile,
     job: Job,
     analysis: JobAnalysis | None,
 ) -> dict:
+    fit = evaluate_fit(profile, job, analysis)
+
     if analysis is None:
         return {
+            **fit,
+            "score_confidence": 0.0,
             "job_id": job.id,
             "title": job.title,
             "company": job.company,
@@ -392,9 +436,10 @@ def calculate_job_match(
         preferred_skills=analysis.preferred_skills or [],
     )
 
-    location_score = calculate_location_score(
-        profile.location,
-        job.location,
+    # the best of the candidate's own location and preferred locations
+    location_score = max(
+        calculate_location_score(place, job.location)
+        for place in [profile.location, *(profile.preferred_locations or [])]
     )
 
     components = [
@@ -420,6 +465,9 @@ def calculate_job_match(
     )
 
     return {
+    **fit,
+    # share of the score weights that had data (1.0 = every signal known)
+    "score_confidence": round(total_weight / 100, 2),
     "job_id": job.id,
     "title": job.title,
     "company": job.company,
@@ -459,6 +507,10 @@ def calculate_job_match(
 def get_matched_jobs(
     db: Session,
     user_id: int,
+    *,
+    eligible_only: bool = False,
+    apply_preferences: bool = False,
+    min_score: float | None = None,
 ) -> list[dict]:
     profile = (
         db.query(CandidateProfile)
@@ -471,21 +523,60 @@ def get_matched_jobs(
 
     jobs = db.query(Job).all()
 
-    matched_jobs = []
+    # one query for all analyses instead of one per job
+    analyses = {}
 
-    for job in jobs:
-        analysis = (
+    if jobs:
+        for analysis in (
             db.query(JobAnalysis)
-            .filter(JobAnalysis.job_id == job.id)
-            .first()
-        )
+            .filter(JobAnalysis.job_id.in_([job.id for job in jobs]))
+            .all()
+        ):
+            analyses.setdefault(analysis.job_id, analysis)
 
-        matched_jobs.append(
-            calculate_job_match(profile, job, analysis)
-        )
+    results = [
+        calculate_job_match(profile, job, analyses.get(job.id))
+        for job in jobs
+    ]
 
+    if eligible_only:
+        results = [item for item in results if item["eligible"]]
+
+    if apply_preferences:
+        results = [item for item in results if item["matches_preferences"]]
+
+    if min_score is not None:
+        results = [
+            item
+            for item in results
+            if item["match_score"] is not None
+            and item["match_score"] >= min_score
+        ]
+
+    # eligible jobs first, then the best score
     return sorted(
-        matched_jobs,
-        key=lambda item: item["match_score"] or 0,
-        reverse=True,
+        results,
+        key=lambda item: (not item["eligible"], -(item["match_score"] or 0)),
     )
+
+
+def get_job_match(db: Session, user_id: int, job_id: int) -> dict | None:
+    """Match result for one job, or None without a profile or job."""
+
+    profile = (
+        db.query(CandidateProfile)
+        .filter(CandidateProfile.user_id == user_id)
+        .first()
+    )
+    job = db.query(Job).filter(Job.id == job_id).first()
+
+    if not profile or not job:
+        return None
+
+    analysis = (
+        db.query(JobAnalysis)
+        .filter(JobAnalysis.job_id == job_id)
+        .first()
+    )
+
+    return calculate_job_match(profile, job, analysis)

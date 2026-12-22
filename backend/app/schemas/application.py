@@ -14,6 +14,8 @@ class ApplicationPrepareRequest(BaseModel):
     # defaults to the job's own url
     application_url: AnyHttpUrl | None = None
     resume_id: int | None = None
+    # prepare even when the job is not a fit (not eligible / low score)
+    force: bool = False
 
 
 class ApplicationResponse(BaseModel):

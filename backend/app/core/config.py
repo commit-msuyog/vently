@@ -21,6 +21,10 @@ class Settings(BaseSettings):
     # unless this is true (only for local testing)
     allow_local_application_urls: bool = False
 
+    # jobs scoring below this cannot be prepared unless force=true
+    # (0 = no minimum)
+    min_apply_score: float = 0.0
+
     # comma separated list, e.g. http://localhost:3000,http://localhost:5173
     cors_origins: str = "http://localhost:3000,http://localhost:5173"
 

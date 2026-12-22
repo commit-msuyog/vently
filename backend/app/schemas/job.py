@@ -59,6 +59,15 @@ class MatchedJobResponse(BaseModel):
     analysis_available: bool
     message: str | None = None
 
+    # hard requirements (experience, graduation batch) and preferences
+    eligible: bool = True
+    ineligible_reasons: list[str] = []
+    eligibility_warnings: list[str] = []
+    matches_preferences: bool = True
+    preference_reasons: list[str] = []
+    # 1.0 = every score signal was known, lower = some data is missing
+    score_confidence: float | None = None
+
     # the fields below are empty when the job has no analysis yet
     score_breakdown: ScoreBreakdown | None = None
     experience_details: dict[str, Any] | None = None

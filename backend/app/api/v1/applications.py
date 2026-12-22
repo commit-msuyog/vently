@@ -15,7 +15,9 @@ from app.schemas.application import (
     ApplicationReviewUpdate,
     ApplicationPrepareRequest,
 )
+from app.core.config import settings
 from app.services.application_tasks import run_fill, run_prepare
+from app.services.job_matching import get_job_match
 from app.services.browser.worker import run_in_browser_thread
 from app.services.url_validation import validate_application_url
 
@@ -63,11 +65,14 @@ def save_job_application(
             detail="You have already saved this job",
         )
 
+    match = get_job_match(db, current_user.id, job_id)
+
     application = Application(
         user_id=current_user.id,
         job_id=job_id,
         status="saved",
         notes=request.notes,
+        match_score=match["match_score"] if match else None,
     )
 
     db.add(application)
@@ -295,6 +300,34 @@ def prepare_job_application(
         if not resume:
             raise HTTPException(status_code=404, detail="Resume not found")
 
+    match = get_job_match(db, current_user.id, job_id)
+
+    if match is not None and not request.force:
+        if not match["eligible"]:
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    "Not eligible: "
+                    + " ".join(match["ineligible_reasons"])
+                    + " Send force=true to continue anyway."
+                ),
+            )
+
+        minimum = settings.min_apply_score
+
+        if (
+            minimum
+            and match["match_score"] is not None
+            and match["match_score"] < minimum
+        ):
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    f"Match score {match['match_score']:.0f} is below the "
+                    f"minimum {minimum:.0f}. Send force=true to continue anyway."
+                ),
+            )
+
     application = (
         db.query(Application)
         .filter(
@@ -312,6 +345,9 @@ def prepare_job_application(
         )
         db.add(application)
         db.flush()
+
+    if match is not None:
+        application.match_score = match["match_score"]
 
     if "running" in (application.preparation_status, application.fill_status):
         raise HTTPException(
