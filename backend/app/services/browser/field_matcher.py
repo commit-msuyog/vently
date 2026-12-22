@@ -10,7 +10,9 @@ FIELD_MAPPINGS = {
     "phone": ["phone"],
     "location": ["location", "city", "address"],
     "linkedin": ["linkedin"],
+    "github": ["github"],
     "portfolio": ["portfolio", "website"],
+    "graduation_year": ["graduation year", "passing year"],
     "cover_letter": ["cover_letter"],
     "resume_upload": ["resume"],
 }
@@ -26,6 +28,14 @@ def normalize_text(value: str | None) -> str:
     return " ".join(value.lower().split())
 
 
+def is_graduation_year(searchable_text: str) -> bool:
+    return (
+        ("graduat" in searchable_text and "year" in searchable_text)
+        or "passing year" in searchable_text
+        or "year of passing" in searchable_text
+    )
+
+
 def identify_field(field: dict) -> str:
     """Identify the intended candidate data for a detected field."""
 
@@ -38,6 +48,10 @@ def identify_field(field: dict) -> str:
         field.get("placeholder") or "",
         field.get("label") or "",
     ]))
+
+    # "LinkedIn" is split into "linked in" by normalize_text, so names
+    # like this are also checked with the spaces removed
+    compact_text = searchable_text.replace(" ", "")
 
     if category == "checkbox":
         return "checkbox_review"
@@ -60,11 +74,22 @@ def identify_field(field: dict) -> str:
     if category == "cover_letter":
         return "cover_letter"
 
-    if category == "linkedin" or "linkedin" in searchable_text:
+    if category == "linkedin" or "linkedin" in compact_text:
         return "linkedin"
 
-    if category == "portfolio" or "portfolio" in searchable_text:
+    if category == "github" or "github" in compact_text:
+        return "github"
+
+    if (
+        category == "portfolio"
+        or "portfolio" in searchable_text
+        or "website" in searchable_text
+    ):
         return "portfolio"
+
+    # a date field needs a full date, not just a year
+    if field_type not in {"date", "month"} and is_graduation_year(searchable_text):
+        return "graduation_year"
 
     if category == "full_name":
         return "full_name"
@@ -152,6 +177,19 @@ def match_candidate_data(
 
     elif field_key == "location":
         candidate_value = candidate_data.get("location")
+
+    elif field_key == "linkedin":
+        candidate_value = candidate_data.get("linkedin_url")
+
+    elif field_key == "github":
+        candidate_value = candidate_data.get("github_url")
+
+    elif field_key == "portfolio":
+        candidate_value = candidate_data.get("portfolio_url")
+
+    elif field_key == "graduation_year":
+        year = candidate_data.get("graduation_year")
+        candidate_value = str(year) if year else None
 
     elif field_key == "cover_letter":
         candidate_value = None

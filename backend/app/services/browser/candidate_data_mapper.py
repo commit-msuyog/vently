@@ -92,6 +92,11 @@ def get_candidate_data(
         "location": profile.location if profile else None,
         "summary": profile.summary if profile else None,
 
+        "linkedin_url": profile.linkedin_url if profile else None,
+        "github_url": profile.github_url if profile else None,
+        "portfolio_url": profile.portfolio_url if profile else None,
+        "graduation_year": profile.graduation_year if profile else None,
+
         "skills": profile.skills if profile else [],
         "experience": profile.experience if profile else [],
         "education": profile.education if profile else [],

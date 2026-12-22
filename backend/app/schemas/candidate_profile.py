@@ -2,7 +2,9 @@
 from datetime import date
 from typing import Literal
 
-from pydantic import BaseModel, Field, model_validator
+from urllib.parse import urlparse
+
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 ExperienceType = Literal[
@@ -14,6 +16,86 @@ ExperienceType = Literal[
     "personal_project",
     "academic_project",
 ]
+
+
+EmploymentPreference = Literal[
+    "internship",
+    "full_time",
+    "part_time",
+    "contract",
+]
+
+
+def clean_url(value: str | None) -> str | None:
+    """Trim, add https:// when missing and check it looks like a web link."""
+
+    if value is None:
+        return None
+
+    value = value.strip()
+
+    if not value:
+        return None
+
+    if "://" not in value:
+        value = "https://" + value
+
+    parsed = urlparse(value)
+
+    if (
+        parsed.scheme not in ("http", "https")
+        or not parsed.hostname
+        or "." not in parsed.hostname
+        or len(value) > 500
+    ):
+        raise ValueError("Enter a valid web link, e.g. https://github.com/name")
+
+    return value
+
+
+def clean_text_list(values: list[str] | None) -> list[str] | None:
+    """Strip items, drop empty ones and repeats (case-insensitive)."""
+
+    if values is None:
+        return None
+
+    cleaned = []
+    seen = set()
+
+    for item in values:
+        item = item.strip()
+
+        if item and item.lower() not in seen:
+            seen.add(item.lower())
+            cleaned.append(item)
+
+    return cleaned
+
+
+class ProfileExtras(BaseModel):
+    """Links and job preferences, shared by create and update."""
+
+    linkedin_url: str | None = None
+    github_url: str | None = None
+    portfolio_url: str | None = None
+    graduation_year: int | None = Field(default=None, ge=1990, le=2100)
+    desired_roles: list[str] | None = None
+    preferred_locations: list[str] | None = None
+    preferred_employment_types: list[EmploymentPreference] | None = None
+
+    @field_validator("linkedin_url", "github_url", "portfolio_url")
+    @classmethod
+    def validate_links(cls, value):
+        return clean_url(value)
+
+    @field_validator(
+        "desired_roles",
+        "preferred_locations",
+        "preferred_employment_types",
+    )
+    @classmethod
+    def validate_lists(cls, value):
+        return clean_text_list(value)
 
 
 class ExperienceEntry(BaseModel):
@@ -33,7 +115,7 @@ class ExperienceEntry(BaseModel):
         return self
 
 
-class CandidateProfileCreate(BaseModel):
+class CandidateProfileCreate(ProfileExtras):
     phone: str | None = Field(default=None, max_length=20)
     location: str | None = Field(default=None, max_length=255)
     summary: str | None = None
@@ -42,7 +124,7 @@ class CandidateProfileCreate(BaseModel):
     education: list[dict] = Field(default_factory=list)
 
 
-class CandidateProfileUpdate(BaseModel):
+class CandidateProfileUpdate(ProfileExtras):
     phone: str | None = Field(default=None, max_length=20)
     location: str | None = Field(default=None, max_length=255)
     summary: str | None = None
@@ -57,6 +139,13 @@ class CandidateProfileResponse(BaseModel):
     phone: str | None
     location: str | None
     summary: str | None
+    linkedin_url: str | None = None
+    github_url: str | None = None
+    portfolio_url: str | None = None
+    graduation_year: int | None = None
+    desired_roles: list[str] = []
+    preferred_locations: list[str] = []
+    preferred_employment_types: list[str] = []
     skills: list[str]
     experience: list[ExperienceEntry]
     education: list[dict]

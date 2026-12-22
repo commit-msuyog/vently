@@ -13,6 +13,16 @@ from app.schemas.candidate_profile import (
 
 router = APIRouter(prefix="/profile", tags=["Candidate Profile"])
 
+# these columns cannot be null
+LIST_FIELDS = {
+    "skills",
+    "experience",
+    "education",
+    "desired_roles",
+    "preferred_locations",
+    "preferred_employment_types",
+}
+
 
 @router.get("/me", response_model=CandidateProfileResponse)
 def get_profile(
@@ -48,9 +58,16 @@ def create_profile(
             detail="Candidate profile already exists",
         )
 
+    # mode="json" turns dates into text, the JSON columns need that
+    values = profile_data.model_dump(mode="json")
+
+    for field in LIST_FIELDS:
+        if values.get(field) is None:
+            values[field] = []
+
     new_profile = CandidateProfile(
         user_id=current_user.id,
-        **profile_data.model_dump(),
+        **values,
     )
 
     db.add(new_profile)
@@ -76,10 +93,10 @@ def update_profile(
             detail="Candidate profile not found",
         )
 
-    updates = profile_data.model_dump(exclude_unset=True)
+    updates = profile_data.model_dump(mode="json", exclude_unset=True)
 
     for field, value in updates.items():
-        if field in {"skills", "experience", "education"} and value is None:
+        if field in LIST_FIELDS and value is None:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 detail=f"{field} cannot be null",
