@@ -1,3 +1,5 @@
+# manual check (real database / Gemini / browser), not a pytest test.
+# run from backend/:  python -m scripts.manual.check_page_inspector
 
 from app.services.browser.browser_manager import BrowserManager
 from app.services.browser.page_inspector import inspect_page

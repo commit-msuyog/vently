@@ -1,3 +1,5 @@
+# manual check (real database / Gemini / browser), not a pytest test.
+# run from backend/:  python -m scripts.manual.check_browser
 from pathlib import Path
 
 from app.services.browser.browser_manager import BrowserManager

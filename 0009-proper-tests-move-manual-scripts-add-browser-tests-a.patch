@@ -1,0 +1,786 @@
+From 3f896e37d859501fb550a3d3542781f802f4da53 Mon Sep 17 00:00:00 2001
+From: Vently Patches <patches@example.invalid>
+Date: Tue, 22 Dec 2026 08:07:35 +0000
+Subject: [PATCH 9/9] proper tests: move manual scripts, add browser tests, add
+ CI
+
+- 9 manual scripts (real db user_id=4, Gemini, browser) moved to
+  backend/scripts/manual/check_*.py, run with python -m scripts.manual.<name>;
+  they no longer run when pytest imports them
+- removed test_field_matcher.py and test_candidate_mapper.py (replaced by
+  tests/test_field_matcher.py and tests/test_profile_fields.py; the mapper
+  script also printed every user's email)
+- pytest.ini (testpaths, browser marker)
+- tests without a browser: form filler skip rules and resume path safety,
+  field classification
+- browser tests (skipped without Chromium): form filling on the html fixture,
+  and prepare -> approve -> fill through the API with the real worker thread
+- GitHub Actions: postgres service, migrations from scratch + alembic check, pytest
+---
+ .github/workflows/backend-tests.yml           |  61 ++++++++
+ backend/pytest.ini                            |   5 +
+ backend/scripts/__init__.py                   |   0
+ backend/scripts/manual/__init__.py            |   0
+ .../manual/check_application_orchestrator.py} |   2 +
+ .../manual/check_application_persistence.py}  |   2 +
+ .../check_approved_application_filler.py}     |   2 +
+ .../manual/check_browser.py}                  |   2 +
+ .../manual/check_cover_letter_approval.py}    |   2 +
+ .../manual/check_cover_letter_generator.py}   |   2 +
+ .../manual/check_form_filler.py}              |   2 +
+ .../manual/check_page_inspector.py}           |   2 +
+ .../manual/check_resume_analyzer.py}          |   2 +
+ backend/test_candidate_mapper.py              |  50 ------
+ backend/test_field_matcher.py                 |  42 -----
+ .../tests/test_application_flow_browser.py    | 148 ++++++++++++++++++
+ backend/tests/test_form_filler_browser.py     | 105 +++++++++++++
+ backend/tests/test_form_filler_rules.py       | 107 +++++++++++++
+ backend/tests/test_page_classification.py     |  35 +++++
+ 19 files changed, 479 insertions(+), 92 deletions(-)
+ create mode 100644 .github/workflows/backend-tests.yml
+ create mode 100644 backend/pytest.ini
+ create mode 100644 backend/scripts/__init__.py
+ create mode 100644 backend/scripts/manual/__init__.py
+ rename backend/{test_application_orchestrator.py => scripts/manual/check_application_orchestrator.py} (92%)
+ rename backend/{test_application_persistence.py => scripts/manual/check_application_persistence.py} (87%)
+ rename backend/{test_approved_application_filler.py => scripts/manual/check_approved_application_filler.py} (86%)
+ rename backend/{test_browser.py => scripts/manual/check_browser.py} (77%)
+ rename backend/{test_cover_letter_approval.py => scripts/manual/check_cover_letter_approval.py} (94%)
+ rename backend/{test_cover_letter_generator.py => scripts/manual/check_cover_letter_generator.py} (88%)
+ rename backend/{test_form_filler.py => scripts/manual/check_form_filler.py} (91%)
+ rename backend/{test_page_inspector.py => scripts/manual/check_page_inspector.py} (80%)
+ rename backend/{test_resume_analyzer.py => scripts/manual/check_resume_analyzer.py} (73%)
+ delete mode 100644 backend/test_candidate_mapper.py
+ delete mode 100644 backend/test_field_matcher.py
+ create mode 100644 backend/tests/test_application_flow_browser.py
+ create mode 100644 backend/tests/test_form_filler_browser.py
+ create mode 100644 backend/tests/test_form_filler_rules.py
+ create mode 100644 backend/tests/test_page_classification.py
+
+diff --git a/.github/workflows/backend-tests.yml b/.github/workflows/backend-tests.yml
+new file mode 100644
+index 0000000..57a4c59
+--- /dev/null
++++ b/.github/workflows/backend-tests.yml
+@@ -0,0 +1,61 @@
++name: backend tests
++
++on:
++  push:
++    branches: [main]
++  pull_request:
++
++jobs:
++  test:
++    runs-on: ubuntu-latest
++
++    services:
++      postgres:
++        image: postgres:16
++        env:
++          POSTGRES_USER: vently_user
++          POSTGRES_PASSWORD: change_me
++          POSTGRES_DB: vently
++        ports:
++          - 5432:5432
++        options: >-
++          --health-cmd "pg_isready -U vently_user -d vently"
++          --health-interval 5s
++          --health-timeout 5s
++          --health-retries 10
++
++    env:
++      DATABASE_URL: postgresql+psycopg://vently_user:change_me@localhost:5432/vently
++      SECRET_KEY: ci-secret-key-only-for-tests-0123456789
++      GEMINI_API_KEY: not-a-real-key
++
++    defaults:
++      run:
++        working-directory: backend
++
++    steps:
++      - uses: actions/checkout@v4
++
++      - uses: actions/setup-python@v5
++        with:
++          python-version: "3.12"
++          cache: pip
++          cache-dependency-path: backend/requirements*.txt
++
++      - name: Install dependencies
++        run: pip install -r requirements-dev.txt
++
++      # the browser tests skip themselves when this is missing
++      - name: Install Chromium
++        run: playwright install --with-deps chromium
++
++      - name: Create test database
++        run: PGPASSWORD=change_me psql -h localhost -U vently_user -d vently -c "CREATE DATABASE vently_test"
++
++      - name: Migrations apply from scratch and match the models
++        run: |
++          alembic upgrade head
++          alembic check
++
++      - name: Tests
++        run: pytest -q -rs
+diff --git a/backend/pytest.ini b/backend/pytest.ini
+new file mode 100644
+index 0000000..a41371d
+--- /dev/null
++++ b/backend/pytest.ini
+@@ -0,0 +1,5 @@
++[pytest]
++testpaths = tests
++pythonpath = .
++markers =
++    browser: needs Chromium (playwright install chromium), skipped when it is missing
+diff --git a/backend/scripts/__init__.py b/backend/scripts/__init__.py
+new file mode 100644
+index 0000000..e69de29
+diff --git a/backend/scripts/manual/__init__.py b/backend/scripts/manual/__init__.py
+new file mode 100644
+index 0000000..e69de29
+diff --git a/backend/test_application_orchestrator.py b/backend/scripts/manual/check_application_orchestrator.py
+similarity index 92%
+rename from backend/test_application_orchestrator.py
+rename to backend/scripts/manual/check_application_orchestrator.py
+index ccbf48e..933851d 100644
+--- a/backend/test_application_orchestrator.py
++++ b/backend/scripts/manual/check_application_orchestrator.py
+@@ -1,3 +1,5 @@
++# manual check (real database / Gemini / browser), not a pytest test.
++# run from backend/:  python -m scripts.manual.check_application_orchestrator
+ 
+ from pathlib import Path
+ 
+diff --git a/backend/test_application_persistence.py b/backend/scripts/manual/check_application_persistence.py
+similarity index 87%
+rename from backend/test_application_persistence.py
+rename to backend/scripts/manual/check_application_persistence.py
+index 1cecd27..4ac67f8 100644
+--- a/backend/test_application_persistence.py
++++ b/backend/scripts/manual/check_application_persistence.py
+@@ -1,3 +1,5 @@
++# manual check (real database / Gemini / browser), not a pytest test.
++# run from backend/:  python -m scripts.manual.check_application_persistence
+ 
+ from app.db.session import SessionLocal
+ from app.models.application import Application
+diff --git a/backend/test_approved_application_filler.py b/backend/scripts/manual/check_approved_application_filler.py
+similarity index 86%
+rename from backend/test_approved_application_filler.py
+rename to backend/scripts/manual/check_approved_application_filler.py
+index eb2b3af..c122d99 100644
+--- a/backend/test_approved_application_filler.py
++++ b/backend/scripts/manual/check_approved_application_filler.py
+@@ -1,3 +1,5 @@
++# manual check (real database / Gemini / browser), not a pytest test.
++# run from backend/:  python -m scripts.manual.check_approved_application_filler
+ from app.db.session import SessionLocal
+ from app.services.approved_application_filler import (
+     ApprovedApplicationFiller,
+diff --git a/backend/test_browser.py b/backend/scripts/manual/check_browser.py
+similarity index 77%
+rename from backend/test_browser.py
+rename to backend/scripts/manual/check_browser.py
+index d5759d4..3797b21 100644
+--- a/backend/test_browser.py
++++ b/backend/scripts/manual/check_browser.py
+@@ -1,3 +1,5 @@
++# manual check (real database / Gemini / browser), not a pytest test.
++# run from backend/:  python -m scripts.manual.check_browser
+ from pathlib import Path
+ 
+ from app.services.browser.browser_manager import BrowserManager
+diff --git a/backend/test_cover_letter_approval.py b/backend/scripts/manual/check_cover_letter_approval.py
+similarity index 94%
+rename from backend/test_cover_letter_approval.py
+rename to backend/scripts/manual/check_cover_letter_approval.py
+index b708465..cde1f6f 100644
+--- a/backend/test_cover_letter_approval.py
++++ b/backend/scripts/manual/check_cover_letter_approval.py
+@@ -1,3 +1,5 @@
++# manual check (real database / Gemini / browser), not a pytest test.
++# run from backend/:  python -m scripts.manual.check_cover_letter_approval
+ 
+ from pathlib import Path
+ 
+diff --git a/backend/test_cover_letter_generator.py b/backend/scripts/manual/check_cover_letter_generator.py
+similarity index 88%
+rename from backend/test_cover_letter_generator.py
+rename to backend/scripts/manual/check_cover_letter_generator.py
+index 658a91e..4736715 100644
+--- a/backend/test_cover_letter_generator.py
++++ b/backend/scripts/manual/check_cover_letter_generator.py
+@@ -1,3 +1,5 @@
++# manual check (real database / Gemini / browser), not a pytest test.
++# run from backend/:  python -m scripts.manual.check_cover_letter_generator
+ 
+ from app.db.session import SessionLocal
+ from app.services.browser.candidate_data_mapper import get_candidate_data
+diff --git a/backend/test_form_filler.py b/backend/scripts/manual/check_form_filler.py
+similarity index 91%
+rename from backend/test_form_filler.py
+rename to backend/scripts/manual/check_form_filler.py
+index 276f206..4ecdf06 100644
+--- a/backend/test_form_filler.py
++++ b/backend/scripts/manual/check_form_filler.py
+@@ -1,3 +1,5 @@
++# manual check (real database / Gemini / browser), not a pytest test.
++# run from backend/:  python -m scripts.manual.check_form_filler
+ 
+ from pathlib import Path
+ 
+diff --git a/backend/test_page_inspector.py b/backend/scripts/manual/check_page_inspector.py
+similarity index 80%
+rename from backend/test_page_inspector.py
+rename to backend/scripts/manual/check_page_inspector.py
+index 54e9653..bea2600 100644
+--- a/backend/test_page_inspector.py
++++ b/backend/scripts/manual/check_page_inspector.py
+@@ -1,3 +1,5 @@
++# manual check (real database / Gemini / browser), not a pytest test.
++# run from backend/:  python -m scripts.manual.check_page_inspector
+ 
+ from app.services.browser.browser_manager import BrowserManager
+ from app.services.browser.page_inspector import inspect_page
+diff --git a/backend/test_resume_analyzer.py b/backend/scripts/manual/check_resume_analyzer.py
+similarity index 73%
+rename from backend/test_resume_analyzer.py
+rename to backend/scripts/manual/check_resume_analyzer.py
+index b7a04c1..d97e0b1 100644
+--- a/backend/test_resume_analyzer.py
++++ b/backend/scripts/manual/check_resume_analyzer.py
+@@ -1,3 +1,5 @@
++# manual check (real database / Gemini / browser), not a pytest test.
++# run from backend/:  python -m scripts.manual.check_resume_analyzer
+ from app.services.resume_analyzer import analyze_resume_text
+ 
+ 
+diff --git a/backend/test_candidate_mapper.py b/backend/test_candidate_mapper.py
+deleted file mode 100644
+index ba2d95c..0000000
+--- a/backend/test_candidate_mapper.py
++++ /dev/null
+@@ -1,50 +0,0 @@
+-
+-from app.db.session import SessionLocal
+-from app.services.browser.candidate_data_mapper import get_candidate_data
+-
+-
+-db = SessionLocal()
+-
+-from app.models.user import User
+-from app.models.candidate_profile import CandidateProfile
+-
+-print("\nALL USERS:")
+-for user in db.query(User).all():
+-    print(user.id, user.email)
+-
+-print("\nALL CANDIDATE PROFILES:")
+-for profile in db.query(CandidateProfile).all():
+-    print(
+-        "Profile ID:", profile.id,
+-        "User ID:", profile.user_id,
+-        "Phone:", profile.phone
+-    )
+-
+-try:
+-    # Replace with your own registered user ID.
+-    user_id = 4
+-
+-    candidate = get_candidate_data(
+-        db=db,
+-        user_id=user_id,
+-    )
+-
+-    print("\nCANDIDATE DATA")
+-    print("=" * 40)
+-
+-    print("Name:", candidate["full_name"])
+-    print("Email:", candidate["email"])
+-    print("Phone:", candidate["phone"])
+-    print("Location:", candidate["location"])
+-    print("Resume:", candidate["resume"]["filename"] if candidate["resume"] else None)
+-    print("Total Professional Experience:", candidate["total_experience"], "years")
+-    print("\nEXPERIENCE RECORDS:")
+-    for item in candidate["experience"]:
+-        print({
+-            "type": item.get("experience_type"),
+-            "start_date": item.get("start_date"),
+-            "end_date": item.get("end_date"),
+-        })
+-
+-finally:
+-    db.close()
+diff --git a/backend/test_field_matcher.py b/backend/test_field_matcher.py
+deleted file mode 100644
+index d6c5ddc..0000000
+--- a/backend/test_field_matcher.py
++++ /dev/null
+@@ -1,42 +0,0 @@
+-
+-from app.services.browser.field_matcher import match_candidate_data
+-
+-
+-candidate = {
+-    "full_name": "Suyog Verma",
+-    "email": "suyog@example.com",
+-    "phone": "9876543210",
+-    "location": "Lucknow",
+-    "resume": {
+-        "storage_path": "uploads/resume.pdf"
+-    },
+-}
+-
+-fields = [
+-    {
+-        "tag": "input",
+-        "type": "email",
+-        "name": "candidate_email",
+-        "field_category": "email",
+-    },
+-    {
+-        "tag": "input",
+-        "type": "text",
+-        "name": "first_name",
+-    },
+-    {
+-        "tag": "input",
+-        "type": "text",
+-        "name": "last_name",
+-    },
+-    {
+-        "tag": "input",
+-        "type": "tel",
+-        "name": "phone",
+-        "field_category": "phone",
+-    },
+-]
+-
+-for field in fields:
+-    result = match_candidate_data(field, candidate)
+-    print(result)
+diff --git a/backend/tests/test_application_flow_browser.py b/backend/tests/test_application_flow_browser.py
+new file mode 100644
+index 0000000..f29fdf1
+--- /dev/null
++++ b/backend/tests/test_application_flow_browser.py
+@@ -0,0 +1,148 @@
++"""prepare -> approve -> fill through the API with a real browser.
++
++Only Gemini is replaced. The form is served from tests/fixtures on a local
++web server. Skipped when Chromium is not installed.
++"""
++
++import functools
++import http.server
++import threading
++import time
++from pathlib import Path
++
++import pytest
++
++from app.models.job import Job
++from app.services import application_tasks as tasks
++from tests.conftest import TestSession
++
++pytestmark = pytest.mark.browser
++
++FIXTURES = Path(__file__).parent / "fixtures"
++COVER_LETTER = "Dear Acme team, I would love to join."
++
++
++@pytest.fixture
++def form_server():
++    handler = functools.partial(
++        http.server.SimpleHTTPRequestHandler, directory=str(FIXTURES)
++    )
++    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
++    threading.Thread(target=server.serve_forever, daemon=True).start()
++
++    try:
++        yield f"http://127.0.0.1:{server.server_address[1]}/test_application.html"
++    finally:
++        server.shutdown()
++
++
++@pytest.fixture
++def real_browser_flow(monkeypatch):
++    from app.core.config import settings
++    from app.services.browser.browser_manager import BrowserManager
++
++    manager = BrowserManager()
++
++    monkeypatch.setattr(settings, "playwright_headless", True)
++
++    try:
++        manager.start()
++    except Exception as exc:
++        manager.close()
++        pytest.skip(f"Chromium is not available: {exc}")
++
++    manager.close()
++
++    monkeypatch.setattr(settings, "allow_local_application_urls", True)
++    monkeypatch.setattr(tasks, "SessionLocal", TestSession)
++    monkeypatch.setattr(
++        "app.services.application_orchestrator.generate_cover_letter",
++        lambda **kwargs: COVER_LETTER,
++    )
++
++
++def wait_for(client, headers, application_id, field, done_values, timeout=60):
++    deadline = time.time() + timeout
++
++    while time.time() < deadline:
++        body = client.get(
++            f"/api/v1/applications/{application_id}", headers=headers
++        ).json()
++
++        if body[field] in done_values:
++            return body
++
++        time.sleep(0.25)
++
++    pytest.fail(f"{field} stayed {body[field]!r}: {body}")
++
++
++def test_prepare_approve_fill_with_a_real_browser(
++    client, auth_headers, db_session, form_server, real_browser_flow
++):
++    client.post(
++        "/api/v1/profile/",
++        json={"phone": "9876543210", "location": "Delhi"},
++        headers=auth_headers,
++    )
++    job = Job(
++        title="AI Intern",
++        company="Acme",
++        job_url=form_server,
++        source_platform="test",
++        description="Work on machine learning models.",
++    )
++    db_session.add(job)
++    db_session.commit()
++
++    prepared = client.post(
++        f"/api/v1/applications/{job.id}/prepare", json={}, headers=auth_headers
++    )
++
++    assert prepared.status_code == 202
++    assert prepared.json()["preparation_status"] == "running"
++
++    application_id = prepared.json()["id"]
++    body = wait_for(
++        client, auth_headers, application_id, "preparation_status", {"prepared", "failed"}
++    )
++
++    assert body["preparation_status"] == "prepared", body["preparation_error"]
++    assert body["review_status"] == "pending_review"
++    assert body["generated_cover_letter"] == COVER_LETTER
++    assert body["application_url"] == form_server
++
++    # the dry run must not fill the cover letter before approval
++    assert "approved_fill_result" not in (body["preparation_data"] or {})
++
++    # fill is refused until the letter is approved
++    early = client.post(
++        f"/api/v1/applications/{application_id}/fill", headers=auth_headers
++    )
++    assert early.status_code == 409
++
++    approved = client.patch(
++        f"/api/v1/applications/{application_id}/review",
++        json={"review_status": "approved", "approved_cover_letter": "My edited letter."},
++        headers=auth_headers,
++    )
++    assert approved.json()["approved_cover_letter"] == "My edited letter."
++
++    filled = client.post(
++        f"/api/v1/applications/{application_id}/fill", headers=auth_headers
++    )
++    assert filled.status_code == 202
++
++    body = wait_for(
++        client, auth_headers, application_id, "fill_status", {"filled", "failed"}
++    )
++
++    assert body["fill_status"] == "filled", body["fill_error"]
++
++    results = body["preparation_data"]["approved_fill_result"]["results"]
++    by_field = {r["field"].get("id") or r["field"].get("name"): r for r in results}
++
++    assert by_field["first_name"]["status"] == "filled"
++    assert by_field["email"]["status"] == "filled"
++    assert by_field["cover_letter"]["status"] == "filled"
++    assert by_field["privacy_consent"]["status"] == "skipped"
+diff --git a/backend/tests/test_form_filler_browser.py b/backend/tests/test_form_filler_browser.py
+new file mode 100644
+index 0000000..317e51e
+--- /dev/null
++++ b/backend/tests/test_form_filler_browser.py
+@@ -0,0 +1,105 @@
++"""Fills tests/fixtures/test_application.html in a real headless Chromium.
++
++Skipped when Chromium is not installed (playwright install chromium).
++"""
++
++from pathlib import Path
++
++import pytest
++
++from app.core.config import settings
++from app.services.browser import form_filler
++from app.services.browser.browser_manager import BrowserManager
++from app.services.browser.field_matcher import match_candidate_data
++from app.services.browser.form_filler import fill_application_form
++from app.services.browser.page_inspector import inspect_page
++
++pytestmark = pytest.mark.browser
++
++FIXTURE = Path(__file__).parent / "fixtures" / "test_application.html"
++
++
++@pytest.fixture
++def page(monkeypatch):
++    monkeypatch.setattr(settings, "playwright_headless", True)
++    manager = BrowserManager()
++
++    try:
++        manager.start()
++    except Exception as exc:
++        manager.close()
++        pytest.skip(f"Chromium is not available: {exc}")
++
++    page = manager.browser.new_page()
++    page.goto(FIXTURE.resolve().as_uri())
++
++    try:
++        yield page
++    finally:
++        manager.close()
++
++
++@pytest.fixture
++def resume(tmp_path, monkeypatch):
++    folder = tmp_path / "resumes"
++    folder.mkdir()
++    monkeypatch.setattr(form_filler, "RESUME_DIRECTORY", folder.resolve())
++
++    path = folder / "cv.pdf"
++    path.write_bytes(b"%PDF-1.4 test")
++
++    return str(path)
++
++
++def candidate(resume_path):
++    return {
++        "full_name": "Suyog Verma",
++        "email": "suyog@example.com",
++        "phone": "9876543210",
++        "location": "Delhi",
++        "total_experience": 0,
++        "resume": {"storage_path": resume_path},
++    }
++
++
++def fill(page, resume_path, approved_cover_letter=None):
++    mappings = [
++        match_candidate_data(field, candidate(resume_path))
++        for form in inspect_page(page)["forms"]
++        for field in form["fields"]
++    ]
++
++    return fill_application_form(page, mappings, approved_cover_letter)
++
++
++def test_basic_fields_dropdown_and_resume_are_filled(page, resume):
++    fill(page, resume)
++
++    assert page.locator("#first_name").input_value() == "Suyog"
++    assert page.locator("#last_name").input_value() == "Verma"
++    assert page.locator("#email").input_value() == "suyog@example.com"
++    assert page.locator("#phone").input_value() == "9876543210"
++    assert page.locator("#experience").input_value() == "fresher"
++    assert page.eval_on_selector("#resume", "e => e.files.length") == 1
++
++
++def test_cover_letter_is_only_filled_after_approval(page, resume):
++    fill(page, resume)
++    assert page.locator("#cover_letter").input_value() == ""
++
++    fill(page, resume, approved_cover_letter="Dear team, hello.")
++    assert page.locator("#cover_letter").input_value() == "Dear team, hello."
++
++
++def test_checkbox_and_radio_are_left_for_the_user(page, resume):
++    fill(page, resume)
++
++    assert page.locator('input[name="privacy_consent"]').is_checked() is False
++    assert page.locator('input[name="work_authorization"]:checked').count() == 0
++
++
++def test_nothing_is_submitted(page, resume):
++    fill(page, resume)
++
++    assert page.url.startswith("file://")
++    assert "?" not in page.url
+diff --git a/backend/tests/test_form_filler_rules.py b/backend/tests/test_form_filler_rules.py
+new file mode 100644
+index 0000000..d636dd3
+--- /dev/null
++++ b/backend/tests/test_form_filler_rules.py
+@@ -0,0 +1,107 @@
++"""Form filler rules that need no browser: what gets skipped and why."""
++
++import pytest
++
++from app.services.browser import form_filler
++from app.services.browser.form_filler import fill_application_form, upload_resume
++from app.services.browser.field_matcher import match_candidate_data
++
++
++class NoPage:
++    """Any use of the page fails the test, these cases must not touch it."""
++
++    def __getattr__(self, name):
++        raise AssertionError(f"the page was used ({name})")
++
++
++def mapping(key, field=None, value=None, matched=None, review=None):
++    matched = value is not None if matched is None else matched
++
++    return {
++        "field": field or {"tag": "input", "type": "text", "id": key},
++        "candidate_key": key,
++        "value": value,
++        "matched": matched,
++        "requires_review": (not matched) if review is None else review,
++    }
++
++
++def run(mappings, **kwargs):
++    return fill_application_form(NoPage(), mappings, **kwargs)
++
++
++def statuses(result):
++    return [item["status"] for item in result["results"]]
++
++
++def test_cover_letter_needs_approval():
++    result = run([mapping("cover_letter", {"tag": "textarea", "id": "cl"})])
++
++    assert statuses(result) == ["skipped"]
++    assert "approval" in result["results"][0]["reason"]
++
++
++@pytest.mark.parametrize("key", ["manual_review", "checkbox_review", "radio_review"])
++def test_review_fields_are_never_filled(key):
++    result = run([mapping(key, value="yes", matched=True, review=False)])
++
++    assert statuses(result) == ["skipped"]
++    assert "Manual review" in result["results"][0]["reason"]
++
++
++def test_fields_without_a_value_are_skipped():
++    result = run([mapping("github", value=None)])
++
++    assert statuses(result) == ["skipped"]
++
++
++def test_matched_but_flagged_fields_are_skipped():
++    result = run([mapping("phone", value="123", matched=True, review=True)])
++
++    assert statuses(result) == ["skipped"]
++
++
++def test_matcher_output_for_unknown_fields_is_skipped_end_to_end():
++    candidate = {"full_name": "A B", "email": "a@example.com"}
++    field = {"tag": "input", "type": "text", "id": "q1", "label": "Favourite colour?"}
++
++    result = run([match_candidate_data(field, candidate)])
++
++    assert statuses(result) == ["skipped"]
++
++
++def test_resume_outside_storage_is_refused(tmp_path, monkeypatch):
++    monkeypatch.setattr(form_filler, "RESUME_DIRECTORY", tmp_path / "resumes")
++    outside = tmp_path / "secret.pdf"
++    outside.write_text("x")
++
++    result = upload_resume(NoPage(), {"type": "file", "id": "r"}, str(outside))
++
++    assert result["status"] == "skipped"
++    assert "outside" in result["reason"]
++
++
++def test_path_tricks_cannot_escape_the_resume_folder(tmp_path, monkeypatch):
++    folder = tmp_path / "resumes"
++    folder.mkdir()
++    (tmp_path / "secret.pdf").write_text("x")
++    monkeypatch.setattr(form_filler, "RESUME_DIRECTORY", folder.resolve())
++
++    result = upload_resume(
++        NoPage(), {"type": "file", "id": "r"}, str(folder / ".." / "secret.pdf")
++    )
++
++    assert result["status"] == "skipped"
++
++
++def test_missing_resume_file_is_reported(tmp_path, monkeypatch):
++    folder = tmp_path / "resumes"
++    folder.mkdir()
++    monkeypatch.setattr(form_filler, "RESUME_DIRECTORY", folder.resolve())
++
++    result = upload_resume(
++        NoPage(), {"type": "file", "id": "r"}, str(folder / "gone.pdf")
++    )
++
++    assert result["status"] == "failed"
++    assert "does not exist" in result["reason"]
+diff --git a/backend/tests/test_page_classification.py b/backend/tests/test_page_classification.py
+new file mode 100644
+index 0000000..2540433
+--- /dev/null
++++ b/backend/tests/test_page_classification.py
+@@ -0,0 +1,35 @@
++import pytest
++
++from app.services.browser.page_inspector import classify_field
++
++
++@pytest.mark.parametrize(
++    "field, expected",
++    [
++        ({"type": "hidden"}, "hidden"),
++        ({"type": "submit"}, "submit"),
++        ({"type": "file", "label": "Upload Resume (PDF)"}, "resume_upload"),
++        ({"type": "file", "name": "cv"}, "resume_upload"),
++        ({"type": "file", "label": "Portfolio file"}, "file_upload"),
++        ({"type": "email", "name": "candidate_email"}, "email"),
++        ({"type": "text", "label": "Your Email"}, "email"),
++        ({"type": "tel", "name": "phone"}, "phone"),
++        ({"type": "text", "label": "Mobile number"}, "phone"),
++        ({"type": "text", "label": "Full Name"}, "full_name"),
++        ({"type": "text", "label": "First Name"}, "first_name"),
++        ({"type": "text", "label": "Last Name"}, "last_name"),
++        ({"tag": "textarea", "label": "Cover Letter"}, "cover_letter"),
++        ({"tag": "textarea", "label": "Why do you want to join?"}, "cover_letter"),
++        ({"type": "url", "label": "LinkedIn Profile"}, "linkedin"),
++        ({"type": "url", "label": "Portfolio"}, "portfolio"),
++        ({"tag": "textarea", "label": "Anything else?"}, "long_text"),
++        ({"tag": "select", "label": "Years of experience"}, "dropdown"),
++        ({"tag": "input", "type": "checkbox"}, "checkbox"),
++        ({"tag": "input", "type": "radio"}, "radio"),
++        ({"tag": "input", "type": "url", "label": "Blog"}, "website"),
++        ({"tag": "input", "type": "text", "label": "Notice period"}, "text_input"),
++        ({"tag": "input", "type": "range"}, "unknown"),
++    ],
++)
++def test_field_is_classified(field, expected):
++    assert classify_field(field) == expected
+-- 
+2.43.0
+

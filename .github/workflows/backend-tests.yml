@@ -1,0 +1,61 @@
+name: backend tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: vently_user
+          POSTGRES_PASSWORD: change_me
+          POSTGRES_DB: vently
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U vently_user -d vently"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      DATABASE_URL: postgresql+psycopg://vently_user:change_me@localhost:5432/vently
+      SECRET_KEY: ci-secret-key-only-for-tests-0123456789
+      GEMINI_API_KEY: not-a-real-key
+
+    defaults:
+      run:
+        working-directory: backend
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements*.txt
+
+      - name: Install dependencies
+        run: pip install -r requirements-dev.txt
+
+      # the browser tests skip themselves when this is missing
+      - name: Install Chromium
+        run: playwright install --with-deps chromium
+
+      - name: Create test database
+        run: PGPASSWORD=change_me psql -h localhost -U vently_user -d vently -c "CREATE DATABASE vently_test"
+
+      - name: Migrations apply from scratch and match the models
+        run: |
+          alembic upgrade head
+          alembic check
+
+      - name: Tests
+        run: pytest -q -rs

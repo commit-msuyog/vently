@@ -1,3 +1,5 @@
+# manual check (real database / Gemini / browser), not a pytest test.
+# run from backend/:  python -m scripts.manual.check_cover_letter_approval
 
 from pathlib import Path
 

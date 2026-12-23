@@ -1,3 +1,5 @@
+# manual check (real database / Gemini / browser), not a pytest test.
+# run from backend/:  python -m scripts.manual.check_approved_application_filler
 from app.db.session import SessionLocal
 from app.services.approved_application_filler import (
     ApprovedApplicationFiller,

@@ -1,3 +1,5 @@
+# manual check (real database / Gemini / browser), not a pytest test.
+# run from backend/:  python -m scripts.manual.check_resume_analyzer
 from app.services.resume_analyzer import analyze_resume_text
 
 

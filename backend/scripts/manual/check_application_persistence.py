@@ -1,3 +1,5 @@
+# manual check (real database / Gemini / browser), not a pytest test.
+# run from backend/:  python -m scripts.manual.check_application_persistence
 
 from app.db.session import SessionLocal
 from app.models.application import Application
