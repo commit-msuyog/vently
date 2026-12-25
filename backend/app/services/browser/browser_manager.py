@@ -22,12 +22,16 @@ class BrowserManager:
         return self.browser
 
     def open_page(self, url: str) -> Page:
-        """Open a URL in a new browser page."""
+        """Open a URL and wait for the page to finish rendering."""
         if self.browser is None:
             raise RuntimeError("Browser has not been started.")
 
         page = self.browser.new_page()
-        page.goto(url, wait_until="domcontentloaded")
+        page.goto(url, wait_until="domcontentloaded", timeout=60000)
+
+        # Allow client-side application content to render.
+        page.wait_for_timeout(10000)
+
         return page
 
     def take_screenshot(self, page: Page, path: str):
