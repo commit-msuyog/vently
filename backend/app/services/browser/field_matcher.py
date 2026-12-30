@@ -53,10 +53,12 @@ def identify_field(field: dict) -> str:
     # like this are also checked with the spaces removed
     compact_text = searchable_text.replace(" ", "")
 
-    if category == "checkbox":
+    if field_type == "password" or category == "file_upload":
+        return "manual_review"
+    if field_type == "checkbox" or category == "checkbox":
         return "checkbox_review"
 
-    if category == "radio":
+    if field_type == "radio" or category == "radio":
         return "radio_review"
 
     if category in {"hidden", "submit"}:
@@ -65,6 +67,18 @@ def identify_field(field: dict) -> str:
     if category == "resume_upload":
         return "resume_upload"
 
+    if any(term in searchable_text.split() for term in ("reference", "referral", "emergency", "recruiter")):
+        return "manual_review"
+    if normalize_text(field.get("label")) in {"name", "legal name", "applicant name"}:
+        return "full_name"
+    if "given name" in searchable_text:
+        return "first_name"
+    if "family name" in searchable_text or "surname" in searchable_text:
+        return "last_name"
+    if "full name" in searchable_text or searchable_text.strip() == "name":
+        return "full_name"
+    if "cover letter" in searchable_text:
+        return "cover_letter"
     if field_type == "email" or category == "email":
         return "email"
 
