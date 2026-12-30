@@ -2,10 +2,10 @@ from sqlalchemy.orm import Session
 
 from app.models.job import Job
 from app.services.browser.browser_manager import BrowserManager
-from app.services.browser.page_inspector import inspect_page
+from app.services.browser.destination import resolve
 from app.services.browser.candidate_data_mapper import get_candidate_data
 from app.services.browser.field_matcher import match_candidate_data
-from app.services.browser.form_filler import fill_application_form
+
 from app.services.cover_letter_generator import generate_cover_letter
 from app.models.application import Application
 
@@ -39,23 +39,7 @@ class ApplicationOrchestrator:
 
             # 2. Start browser and inspect application page.
             self.browser_manager.start()
-            self.page = self.browser_manager.open_page(url)
-
-            page_info = inspect_page(self.page)
-
-            if page_info["form_count"] == 0:
-                return {
-                    "status": "review_required",
-                    "message": "No application forms detected.",
-                    "page": {
-                        "title": page_info["title"],
-                        "url": page_info["url"],
-                    },
-                    "forms_detected": 0,
-                    "mappings": [],
-                    "fill_result": None,
-                    "requires_review": True,
-                }
+            self.page, page_info = resolve(self.browser_manager, url)
 
             # 3. Retrieve candidate information.
             candidate_data = get_candidate_data(
@@ -97,12 +81,12 @@ class ApplicationOrchestrator:
 
                     mappings.append(mapping)
 
-            # 6. Fill other supported fields.
-            fill_result = fill_application_form(
-                self.page,
-                mappings,
-                approved_cover_letter=None,
-            )
+            # Estimate coverage without sending personal information or files.
+            available = sum(not m["requires_review"] for m in mappings)
+            fill_result = {
+                "total_fields": len(mappings), "filled": available,
+                "skipped": len(mappings) - available, "preview": True,
+            }
 
             # 7. Identify fields requiring review.
             review_fields = [
@@ -140,13 +124,15 @@ class ApplicationOrchestrator:
                 )
                 self.db.add(application)
 
-            application.application_url = url
+            application.application_url = self.browser_manager.context.pages[0].url
             application.generated_cover_letter = cover_letter
             application.approved_cover_letter = None
             application.review_status = "pending_review"
             application.reviewed_at = None
 
             application.preparation_data = {
+                "resume_id": (candidate_data.get("resume") or {}).get("id"),
+                "browser_fields": [{key: m["field"].get(key) for key in ("id", "name", "tag", "type", "label", "placeholder", "field_category", "options")} for m in mappings],
                 "page": {
                     "title": page_info["title"],
                     "url": page_info["url"],

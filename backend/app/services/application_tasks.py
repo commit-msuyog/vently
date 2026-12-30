@@ -34,11 +34,13 @@ def run_prepare(
     job_id: int,
     url: str,
     resume_id: int | None = None,
+    auto_fill: bool = False,
 ):
     """Background task: inspect the page and prepare the application."""
 
     db = SessionLocal()
     orchestrator = ApplicationOrchestrator(db)
+    proceed = False
 
     try:
         result = orchestrator.prepare_application(
@@ -53,6 +55,12 @@ def run_prepare(
         if result["status"] == "prepared":
             application.preparation_status = "prepared"
             application.preparation_error = None
+            if auto_fill and application.generated_cover_letter:
+                from datetime import datetime, timezone
+                application.approved_cover_letter = application.generated_cover_letter
+                application.review_status = "approved"
+                application.reviewed_at = datetime.now(timezone.utc)
+                application.fill_status = "running"
         else:
             application.preparation_status = "failed"
             application.preparation_error = (
@@ -60,6 +68,7 @@ def run_prepare(
             )
 
         db.commit()
+        proceed = auto_fill and result["status"] == "prepared" and application.fill_status == "running"
 
     except Exception as exc:
         logger.exception("Preparing application %s failed.", application_id)
@@ -77,6 +86,9 @@ def run_prepare(
         orchestrator.close()
         db.close()
 
+    if proceed:
+        run_fill(application_id, user_id)
+
 
 def run_fill(application_id: int, user_id: int):
     """Background task: fill the form using the approved cover letter."""
@@ -93,6 +105,7 @@ def run_fill(application_id: int, user_id: int):
         application.fill_error = None
 
         data = dict(application.preparation_data or {})
+        data["headless"] = settings.playwright_headless
         data["approved_fill_result"] = result["fill_result"]
         application.preparation_data = data
 
