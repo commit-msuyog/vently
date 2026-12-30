@@ -1,0 +1,14 @@
+{
+  "manifest_version": 3,
+  "name": "Vently local autofill",
+  "version": "0.1.0",
+  "permissions": ["scripting"],
+  "host_permissions": [
+    "https://jobs.dover.com/*", "https://apply.workable.com/*",
+    "https://jobs.lever.co/*", "https://jobs.eu.lever.co/*",
+    "https://boards.greenhouse.io/*", "https://job-boards.greenhouse.io/*",
+    "https://job-boards.eu.greenhouse.io/*", "https://jobs.ashbyhq.com/*"
+  ],
+  "background": {"service_worker": "worker.js"},
+  "content_scripts": [{"matches":["http://localhost/*"], "js":["bridge.js"]}]
+}

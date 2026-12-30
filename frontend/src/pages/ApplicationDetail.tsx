@@ -1,3 +1,4 @@
+import { BrowserFill } from "../components/BrowserFill";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
@@ -38,7 +39,7 @@ function Steps({ application }: { application: Application }) {
 
 function PrepareCard({ application }: { application: Application }) {
   const queryClient = useQueryClient();
-  const [url, setUrl] = useState("");
+  const [url, setUrl] = useState(application.application_url ?? "");
 
   const resumes = useQuery({
     queryKey: ["resumes"],
@@ -152,6 +153,7 @@ function ReviewCard({ application }: { application: Application }) {
     application.approved_cover_letter ?? application.generated_cover_letter ?? "",
   );
 
+  const [answers, setAnswers] = useState<Record<string, string>>({});
   const review = useMutation({
     mutationFn: (status: "approved" | "rejected") =>
       unwrap(
@@ -159,6 +161,7 @@ function ReviewCard({ application }: { application: Application }) {
           params: { path: { application_id: application.id } },
           body: {
             review_status: status,
+            answers: status === "approved" ? answers : undefined,
             approved_cover_letter: status === "approved" ? draft : undefined,
           },
         }),
@@ -170,7 +173,10 @@ function ReviewCard({ application }: { application: Application }) {
   });
 
   const approved = application.review_status === "approved";
-  const fields = (application.preparation_data?.["review_fields"] ?? []) as FillItem[];
+  const fields = ((application.preparation_data?.["review_fields"] ?? []) as
+    (FillItem & { candidate_key?: string; field: { type?: string; tag?: string } })[])
+    .filter(item => item.candidate_key !== "cover_letter");
+  const pending = application.review_status === "pending_review";
 
   return (
     <Card>
@@ -179,8 +185,7 @@ function ReviewCard({ application }: { application: Application }) {
         <StatusBadge value={application.review_status} />
       </div>
       <p className="muted">
-        This was written from the job post and your profile. Change anything you like. Nothing is
-        put into the form until you approve it.
+        This was written from the job post and your profile. Change anything you like. Check all facts and availability before using it.
       </p>
       <div className="field">
         <label>
@@ -193,24 +198,34 @@ function ReviewCard({ application }: { application: Application }) {
           />
         </label>
       </div>
+      {pending && fields.map(({ field }, i) => {
+        const label = field.label;
+        if (!label || fields.filter(x => x.field.label === label).length !== 1 ||
+            !["", "text", "email", "url", "tel", "number", "date"].includes(field.type ?? "")) return null;
+        return <label className="field" key={i}>{label}
+          <input placeholder="Optional answer for this application" maxLength={3000}
+            value={answers[label] ?? ""}
+            onChange={e => setAnswers({ ...answers, [label]: e.target.value })} />
+        </label>;
+      })}
       <ErrorBanner error={review.error} />
       <div className="actions">
         <button
           type="button"
           className="primary"
-          disabled={!draft.trim() || review.isPending}
+          disabled={!pending || !draft.trim() || review.isPending}
           onClick={() => review.mutate("approved")}
         >
-          {approved ? "Approve changes" : "Approve cover letter"}
+          {approved ? "Approved" : "Approve letter and answers"}
         </button>
-        <button type="button" disabled={review.isPending} onClick={() => review.mutate("rejected")}>
+        <button type="button" disabled={!pending || review.isPending} onClick={() => review.mutate("rejected")}>
           Reject
         </button>
       </div>
 
       {fields.length > 0 && (
         <details>
-          <summary>{fields.length} fields you will need to fill yourself</summary>
+          <summary>{fields.length} fields without a profile match</summary>
           <ul className="plain">
             {fields.map((item, index) => (
               <li key={index}>
@@ -251,9 +266,13 @@ function FillCard({ application }: { application: Application }) {
         <StatusBadge value={application.fill_status} />
       </div>
       <p className="muted">
-        Vently opens the form and fills what it can. It never submits for you. If the server runs
-        on your computer, the browser window stays open so you can check the form.
+        Vently never submits for you. A visible local browser keeps the filled form open.
+        Opening the link separately starts a fresh page.
       </p>
+      {application.preparation_data?.["headless"] === true && (
+        <p role="status" className="banner">The server closed its browser. Values may be lost.
+          Use the Vently Chrome extension or run the backend locally with PLAYWRIGHT_HEADLESS=false.</p>
+      )}
       {running && <p className="muted">Filling the form…</p>}
       {application.fill_status === "failed" && (
         <p className="banner banner-error" role="alert">
@@ -265,7 +284,7 @@ function FillCard({ application }: { application: Application }) {
           <p>
             Filled <strong>{filledCount(result)}</strong> of{" "}
             <strong>{result.total_fields ?? 0}</strong> fields.
-            {needsYou.length > 0 ? " These are left for you:" : " Nothing is left for you."}
+            {needsYou.length > 0 ? " These are left for you:" : " Check all answers before submitting."}
           </p>
           {needsYou.length > 0 && (
             <ul className="plain">
@@ -279,6 +298,7 @@ function FillCard({ application }: { application: Application }) {
         </>
       )}
       <ErrorBanner error={fill.error} />
+      {!running && <BrowserFill id={application.id} />}
       <div className="actions">
         <button
           type="button"
@@ -428,7 +448,7 @@ export default function ApplicationDetail() {
         />
       )}
       {prepared && approved && <FillCard application={application} />}
-      {(application.fill_status === "filled" || application.status !== "saved") && (
+      {((prepared && approved) || application.status !== "saved") && (
         <TrackCard application={application} />
       )}
     </div>

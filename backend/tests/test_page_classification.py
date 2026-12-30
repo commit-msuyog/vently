@@ -19,7 +19,7 @@ from app.services.browser.page_inspector import classify_field
         ({"type": "text", "label": "First Name"}, "first_name"),
         ({"type": "text", "label": "Last Name"}, "last_name"),
         ({"tag": "textarea", "label": "Cover Letter"}, "cover_letter"),
-        ({"tag": "textarea", "label": "Why do you want to join?"}, "cover_letter"),
+        ({"tag": "textarea", "label": "Why do you want to join?"}, "long_text"),
         ({"type": "url", "label": "LinkedIn Profile"}, "linkedin"),
         ({"type": "url", "label": "Portfolio"}, "portfolio"),
         ({"tag": "textarea", "label": "Anything else?"}, "long_text"),

@@ -1,3 +1,6 @@
+from uuid import uuid4
+
+from app.services.browser.field_matcher import identify_field
 from playwright.sync_api import Page
 
 
@@ -14,6 +17,8 @@ def classify_field(field: dict) -> str:
         field.get("label") or "",
     ]).lower()
 
+    if field_type in {"radio", "checkbox", "password"}:
+        return field_type
     if field_type == "hidden":
         return "hidden"
 
@@ -48,7 +53,7 @@ def classify_field(field: dict) -> str:
 
     if any(
         word in searchable_text
-        for word in ["cover letter", "why do you want"]
+        for word in ["cover letter"]
     ):
         return "cover_letter"
 
@@ -90,7 +95,9 @@ def inspect_page(page: Page) -> dict:
 
     page_text = page.locator("body").inner_text(timeout=10000)
 
-    forms = page.locator("form")
+    forms = page.locator('form, [role="form"]:not(form):not(form *)')
+    if not forms.count():
+        forms = page.locator("body")
     form_details = []
 
     for form_index in range(forms.count()):
@@ -115,16 +122,25 @@ def inspect_page(page: Page) -> dict:
                 "options": [],
             }
 
-            # Find an associated HTML label.
-            field_id = field_data["id"]
-
-            if field_id:
-                label = page.locator(f'label[for="{field_id}"]')
-
-                if label.count():
-                    field_data["label"] = (
-                        label.first.inner_text().strip()
-                    )
+            if field_data["type"] in {"hidden", "submit", "reset", "button", "image"}:
+                continue
+            if field_data["type"] != "file" and not field.is_visible():
+                continue
+            hint = field.evaluate("""e => {
+                const text = id => document.getElementById(id)?.innerText || "";
+                const ref = (e.getAttribute("aria-labelledby") || "").split(" ").map(text).join(" ").trim();
+                const legend = e.closest("fieldset")?.querySelector("legend")?.innerText || "";
+                const label = e.getAttribute("aria-label") || ref ||
+                    Array.from(e.labels || [], l => l.innerText).join(" ").trim() ||
+                    e.placeholder || e.autocomplete || "";
+                return [legend, label].filter(Boolean).join(" — ").slice(0, 300);
+            }""")
+            field_data["label"] = hint
+            field_data["required"] |= field.get_attribute("aria-required") == "true"
+            # A per-inspection identifier avoids interpolating page-provided names into CSS.
+            token = uuid4().hex
+            field.evaluate("(e, token) => e.dataset.ventlyField = token", token)
+            field_data["token"] = token
 
             # Extract dropdown options.
             if field_data["tag"] == "select":
@@ -141,6 +157,10 @@ def inspect_page(page: Page) -> dict:
 
             field_data["field_category"] = classify_field(field_data)
 
+            if field_data["type"] not in {"radio", "checkbox", "password", "file"}:
+                key = identify_field(field_data)
+                if key in {"email", "first_name", "last_name", "full_name", "phone", "cover_letter"}:
+                    field_data["field_category"] = key
             field_details.append(field_data)
 
         form_details.append({

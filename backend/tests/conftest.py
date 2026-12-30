@@ -67,3 +67,22 @@ def register_and_login(client, email="user@example.com"):
 @pytest.fixture
 def auth_headers(client):
     return register_and_login(client)
+
+
+@pytest.fixture
+def make_site():
+    """Start local web servers; they are stopped after the test."""
+
+    from tests.support.site import Site
+
+    sites = []
+
+    def start():
+        site = Site().start()
+        sites.append(site)
+        return site
+
+    yield start
+
+    for site in sites:
+        site.stop()

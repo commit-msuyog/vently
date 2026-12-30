@@ -16,6 +16,7 @@ class ApplicationPrepareRequest(BaseModel):
     resume_id: int | None = None
     # prepare even when the job is not a fit (not eligible / low score)
     force: bool = False
+    auto_fill: bool = False
 
 
 class ApplicationResponse(BaseModel):
@@ -52,6 +53,7 @@ class ApplicationStatusUpdate(BaseModel):
     ]
 
 class ApplicationReviewUpdate(BaseModel):
+    answers: dict[str, str] = Field(default_factory=dict, max_length=80)
     review_status: Literal[
         "approved",
         "rejected",

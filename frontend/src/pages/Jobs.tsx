@@ -179,11 +179,11 @@ function JobCard({ job, application }: { job: MatchedJob; application?: Applicat
   });
 
   const prepare = useMutation({
-    mutationFn: (force: boolean) =>
+    mutationFn: (mode: boolean | "automatic") =>
       unwrap(
         api.POST("/api/v1/applications/{job_id}/prepare", {
           params: { path: { job_id: job.job_id } },
-          body: { force },
+          body: { force: mode === true, auto_fill: mode === "automatic" },
         }),
       ),
     onSuccess: (started) => open(started.id),
@@ -281,7 +281,13 @@ function JobCard({ job, application }: { job: MatchedJob; application?: Applicat
           </>
         ) : (
           <>
-            <button type="button" className="primary" disabled={busy} onClick={() => prepare.mutate(false)}>
+            {job.eligible && job.matches_preferences && job.analysis_available && (
+              <button type="button" className="primary" disabled={busy}
+                onClick={() => prepare.mutate("automatic")}>
+                Approve generated letter & autofill
+              </button>
+            )}
+            <button type="button" disabled={busy} onClick={() => prepare.mutate(false)}>
               {prepare.isPending ? "Starting…" : "Prepare application"}
             </button>
             <button type="button" disabled={busy} onClick={() => save.mutate()}>
@@ -301,8 +307,8 @@ function JobCard({ job, application }: { job: MatchedJob; application?: Applicat
 
 export default function Jobs() {
   const [filters, setFilters] = useState<Filters>({
-    eligibleOnly: false,
-    applyPreferences: false,
+    eligibleOnly: true,
+    applyPreferences: true,
     minScore: "",
   });
 
@@ -342,6 +348,8 @@ export default function Jobs() {
 
       <Card>
         <h2>Matches</h2>
+        <p className="muted">Autofill shares your profile, latest résumé and generated letter with the
+          application site. Choose Prepare to review first. You submit the application yourself.</p>
         <div className="filters">
           <label className="check">
             <input
@@ -381,7 +389,7 @@ export default function Jobs() {
       <ErrorBanner error={matched.error} />
       {matched.data && matched.data.length === 0 && (
         <p className="empty">
-          No matches yet. Fill in your <Link to="/profile">profile</Link> first, then search for
+          No matches with these filters. Try relaxing them, check your <Link to="/profile">profile</Link> first, then search for
           jobs above.
         </p>
       )}

@@ -12,6 +12,8 @@ RESUME_DIRECTORY = (
 def get_field_locator(page: Page, field: dict):
     """Find a form field using its ID or name."""
 
+    if field.get("token"):
+        return page.locator(f'[data-vently-field="{field["token"]}"]')
     field_id = field.get("id")
     field_name = field.get("name")
 
@@ -50,7 +52,7 @@ def upload_resume(page: Page, field: dict, value: str) -> dict:
                 "reason": "Resume input is missing or ambiguous.",
             }
 
-        if not locator.is_visible() or not locator.is_enabled():
+        if not locator.is_enabled():
             return {
                 "status": "skipped",
                 "reason": "Resume input is not available.",
@@ -72,7 +74,7 @@ def upload_resume(page: Page, field: dict, value: str) -> dict:
     except Exception as exc:
         return {
             "status": "failed",
-            "reason": str(exc),
+            "reason": "The form did not accept this field.",
         }
 
 
@@ -125,7 +127,7 @@ def select_dropdown_option(page: Page, field: dict, value: str) -> dict:
     except Exception as exc:
         return {
             "status": "failed",
-            "reason": str(exc),
+            "reason": "The form did not accept this field.",
         }
 
 
@@ -205,7 +207,9 @@ def fill_application_form(
                 })
                 continue
 
-            locator.fill(str(value))
+            locator.fill(str(value), timeout=3500)
+            if locator.input_value() != str(value):
+                raise ValueError("The form changed the value. Check this field.")
 
             results.append({
                 "field": field,
@@ -216,7 +220,7 @@ def fill_application_form(
             results.append({
                 "field": field,
                 "status": "failed",
-                "reason": str(exc),
+                "reason": "The form did not accept this field.",
             })
 
     return {

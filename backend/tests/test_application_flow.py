@@ -475,3 +475,44 @@ def test_restart_marks_running_tasks_as_failed(
     done = get_application(client, auth_headers, application_id)
     assert done["preparation_status"] == "failed"
     assert "restart" in done["preparation_error"]
+
+
+@pytest.mark.parametrize("eligible", [False, True])
+def test_automatic_fill_respects_match(client, auth_headers, runner, job, monkeypatch, eligible):
+    fake_orchestrator(monkeypatch)
+    filler, _ = fake_filler(monkeypatch)
+    monkeypatch.setattr("app.api.v1.applications.get_job_match", lambda *args: {
+        "analysis_available": True, "eligible": eligible,
+        "matches_preferences": True, "match_score": 99,
+    })
+    response = client.post(PREPARE.format(job_id=job.id), headers=auth_headers,
+                           json={"auto_fill": True})
+    if not eligible:
+        assert response.status_code == 422
+        assert not runner.calls
+        return
+    assert response.status_code == 202
+    runner.run_all()
+    result = get_application(client, auth_headers, response.json()["id"])
+    assert result["fill_status"] == "filled"
+    assert result["status"] == "saved"
+    assert len(filler.instances) == 1
+
+
+def test_browser_fields_only_for_approved_owner(client, auth_headers, runner, job, monkeypatch, db_session):
+    fake_orchestrator(monkeypatch)
+    response = client.post(PREPARE.format(job_id=job.id), headers=auth_headers, json={})
+    runner.run_all()
+    aid = response.json()["id"]
+    endpoint = f"/api/v1/applications/{aid}/browser-fields"
+    assert client.get(endpoint, headers=auth_headers).status_code == 409
+    record = db_session.get(Application, aid)
+    record.preparation_data = {"page": {"url": job.job_url}, "browser_fields": [
+        {"type": "email", "name": "email", "field_category": "email"}]}
+    approve(db_session, aid)
+    result = client.get(endpoint, headers=auth_headers)
+    assert result.status_code == 200
+    assert result.json()["items"][0]["value"] == "user@example.com"
+    assert result.headers["cache-control"] == "no-store"
+    other = register_and_login(client, "second@example.com")
+    assert client.get(endpoint, headers=other).status_code == 404

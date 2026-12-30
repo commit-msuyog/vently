@@ -182,6 +182,13 @@ def review_application(
     else:
         application.approved_cover_letter = None
 
+    if request.answers and request.review_status == "approved":
+        data = dict(application.preparation_data or {})
+        known = {item["field"].get("label") for item in data.get("review_fields", [])}
+        if any(not k or k not in known or len(v) > 3000 for k, v in request.answers.items()):
+            raise HTTPException(status_code=422, detail="Invalid question or answer length.")
+        data["answers"] = request.answers
+        application.preparation_data = data
     application.review_status = request.review_status
     application.reviewed_at = datetime.now(timezone.utc)
 
@@ -307,6 +314,12 @@ def prepare_job_application(
 
     match = get_job_match(db, current_user.id, job_id)
 
+    if request.auto_fill and (
+        request.force or not match or not match.get("analysis_available")
+        or not match.get("eligible") or not match.get("matches_preferences")
+    ):
+        raise HTTPException(status_code=422, detail="Automatic fill requires an analyzed, eligible job matching your preferences.")
+
     if match is not None and not request.force:
         if not match["eligible"]:
             raise HTTPException(
@@ -360,6 +373,8 @@ def prepare_job_application(
             detail="This application is already being processed.",
         )
 
+    if request.auto_fill and application.status != "saved":
+        raise HTTPException(status_code=409, detail="This application is already tracked.")
     application.preparation_status = "running"
     application.preparation_error = None
     application.fill_status = "not_started"
@@ -375,6 +390,7 @@ def prepare_job_application(
         job_id,
         url,
         request.resume_id,
+        request.auto_fill,
     )
 
     return application
@@ -405,7 +421,8 @@ def fill_approved_application(
         raise HTTPException(status_code=404, detail="Application not found")
 
     if (
-        application.review_status != "approved"
+        application.preparation_status != "prepared"
+        or application.review_status != "approved"
         or not application.approved_cover_letter
     ):
         raise HTTPException(
@@ -428,3 +445,40 @@ def fill_approved_application(
     run_in_browser_thread(run_fill, application.id, current_user.id)
 
     return application
+
+
+@router.get("/{application_id}/browser-fields")
+def browser_fields(application_id: int, db: Session = Depends(get_db),
+                   current_user: User = Depends(get_current_user)):
+    """Return only values for the user's approved application, never storage paths."""
+    from fastapi.responses import JSONResponse
+    from app.services.browser.answers import apply_answers
+    from app.services.browser.candidate_data_mapper import get_candidate_data
+    from app.services.browser.field_matcher import match_candidate_data
+
+    record = get_application_details(application_id, db, current_user)
+    if record.preparation_status != "prepared" or record.review_status != "approved":
+        raise HTTPException(status_code=409, detail="Prepare and approve this application first.")
+    data = record.preparation_data or {}
+    url = data.get("page", {}).get("url")
+    if not url or url != record.application_url:
+        raise HTTPException(status_code=409, detail="Use the direct form link to prepare again.")
+    resume_id = data.get("resume_id")
+    candidate = get_candidate_data(db, current_user.id, resume_id)
+    items = [match_candidate_data(field, candidate) for field in data.get("browser_fields", [])]
+    apply_answers(items, data.get("answers", {}))
+    values = []
+    for m in items:
+        key = m["candidate_key"]
+        if key == "resume_upload":
+            value = bool(resume_id and candidate.get("resume"))
+        elif key == "cover_letter":
+            value = record.approved_cover_letter
+        else:
+            value = None if m["requires_review"] else m["value"]
+        if value:
+            values.append({"field": m["field"], "value": value})
+    if not values:
+        raise HTTPException(status_code=409, detail="Prepare again to refresh browser fields.")
+    return JSONResponse({"url": url, "items": values, "resume": resume_id},
+                        headers={"Cache-Control": "no-store"})
