@@ -469,6 +469,7 @@ export interface components {
              * @default false
              */
             force: boolean;
+            auto_fill?: boolean;
         };
         /** ApplicationResponse */
         ApplicationResponse: {
@@ -517,6 +518,7 @@ export interface components {
         };
         /** ApplicationReviewUpdate */
         ApplicationReviewUpdate: {
+            answers?: Record<string, string>;
             /**
              * Review Status
              * @enum {string}
