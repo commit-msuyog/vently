@@ -54,3 +54,60 @@ def validate_application_url(url: str) -> str:
         raise ValueError("Private network addresses are not allowed.")
 
     return url
+
+
+def resolve_host(host: str) -> list[str]:
+    """IP addresses a host name points to (replaced in tests)."""
+
+    try:
+        infos = socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)
+    except socket.gaierror as exc:
+        raise ValueError(f"Could not resolve {host}.") from exc
+
+    return sorted({info[4][0] for info in infos})
+
+
+def is_public_ip(address: str) -> bool:
+    ip = ipaddress.ip_address(address.split("%")[0])
+
+    if ip.version == 6 and ip.ipv4_mapped:
+        ip = ip.ipv4_mapped
+
+    return ip.is_global and not (
+        ip.is_private
+        or ip.is_loopback
+        or ip.is_link_local
+        or ip.is_reserved
+        or ip.is_multicast
+        or ip.is_unspecified
+    )
+
+
+def assert_public_url(url: str) -> str:
+    """validate_application_url plus a DNS check, used for every request
+    the browser makes (including each redirect).
+
+    A normal-looking name that points to a private address is refused. A
+    DNS answer can still change between this check and the browser's own
+    lookup (DNS rebinding), so this lowers the risk and does not remove it.
+    """
+
+    validate_application_url(url)
+
+    if settings.allow_local_application_urls:
+        return url
+
+    host = (urlparse(url).hostname or "").lower()
+
+    try:
+        ipaddress.ip_address(host)
+        return url  # a literal address was already judged above
+    except ValueError:
+        pass
+
+    addresses = resolve_host(host)
+
+    if not addresses or not all(is_public_ip(address) for address in addresses):
+        raise ValueError(f"{host} points to a private network address.")
+
+    return url
