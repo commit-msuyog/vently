@@ -3,6 +3,7 @@ from datetime import datetime
 from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field
 from typing import Literal
 
+from app.schemas.browser_capture import BrowserCapture
 from app.schemas.job import JobSummary
 
 
@@ -11,6 +12,7 @@ class ApplicationCreate(BaseModel):
 
 
 class ApplicationPrepareRequest(BaseModel):
+    browser_capture: BrowserCapture | None = None
     # defaults to the job's own url
     application_url: AnyHttpUrl | None = None
     resume_id: int | None = None

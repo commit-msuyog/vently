@@ -295,6 +295,10 @@ def prepare_job_application(
     )
 
     try:
+        if request.browser_capture:
+            if request.auto_fill or request.application_url:
+                raise ValueError("Chrome preparation requires review and no URL override.")
+            url = str(request.browser_capture.origin)
         validate_application_url(url)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
@@ -391,6 +395,8 @@ def prepare_job_application(
         url,
         request.resume_id,
         request.auto_fill,
+        **({"browser_capture": request.browser_capture.model_dump(mode="json")}
+           if request.browser_capture else {}),
     )
 
     return application
@@ -436,6 +442,9 @@ def fill_approved_application(
             detail="This application is already being processed.",
         )
 
+    if (application.preparation_data or {}).get("capture_id"):
+        raise HTTPException(status_code=409, detail="Fill in the original Chrome tab.")
+
     application.fill_status = "running"
     application.fill_error = None
 
@@ -480,5 +489,6 @@ def browser_fields(application_id: int, db: Session = Depends(get_db),
             values.append({"field": m["field"], "value": value})
     if not values:
         raise HTTPException(status_code=409, detail="Prepare again to refresh browser fields.")
-    return JSONResponse({"url": url, "items": values, "resume": resume_id},
+    return JSONResponse({"url": url, "items": values, "resume": resume_id,
+                         **({"capture_id": data["capture_id"]} if data.get("capture_id") else {})},
                         headers={"Cache-Control": "no-store"})

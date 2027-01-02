@@ -2,7 +2,8 @@ from sqlalchemy.orm import Session
 
 from app.models.job import Job
 from app.services.browser.browser_manager import BrowserManager
-from app.services.browser.destination import resolve
+from app.services.browser.destination import application_form, resolve
+from app.services.browser.page_inspector import classify_field
 from app.services.browser.candidate_data_mapper import get_candidate_data
 from app.services.browser.field_matcher import match_candidate_data
 
@@ -24,6 +25,7 @@ class ApplicationOrchestrator:
         user_id: int,
         job_id: int,
         resume_id: int | None = None,
+        browser_capture: dict | None = None,
     ) -> dict:
         """Inspect an application page and prepare it for candidate review."""
 
@@ -38,8 +40,17 @@ class ApplicationOrchestrator:
                 raise ValueError("Job description is unavailable.")
 
             # 2. Start browser and inspect application page.
-            self.browser_manager.start()
-            self.page, page_info = resolve(self.browser_manager, url)
+            if browser_capture:
+                fields = browser_capture["fields"]
+                for slot, field in enumerate(fields):
+                    field.update(slot=slot, options=[], field_category=classify_field(field))
+                form = {"fields": fields}
+                if not application_form(form):
+                    raise ValueError("Open the application after signing in, then scan again.")
+                page_info = {"title": job.title, "url": url, "forms": [form], "form_count": 1}
+            else:
+                self.browser_manager.start()
+                self.page, page_info = resolve(self.browser_manager, url)
 
             # 3. Retrieve candidate information.
             candidate_data = get_candidate_data(
@@ -124,7 +135,7 @@ class ApplicationOrchestrator:
                 )
                 self.db.add(application)
 
-            application.application_url = self.browser_manager.context.pages[0].url
+            application.application_url = url if browser_capture else self.browser_manager.context.pages[0].url
             application.generated_cover_letter = cover_letter
             application.approved_cover_letter = None
             application.review_status = "pending_review"
@@ -132,7 +143,8 @@ class ApplicationOrchestrator:
 
             application.preparation_data = {
                 "resume_id": (candidate_data.get("resume") or {}).get("id"),
-                "browser_fields": [{key: m["field"].get(key) for key in ("id", "name", "tag", "type", "label", "placeholder", "field_category", "options")} for m in mappings],
+                **({"capture_id": browser_capture["capture_id"]} if browser_capture else {}),
+                "browser_fields": [{key: m["field"].get(key) for key in ("id", "name", "tag", "type", "label", "placeholder", "field_category", "options", "slot")} for m in mappings],
                 "page": {
                     "title": page_info["title"],
                     "url": page_info["url"],

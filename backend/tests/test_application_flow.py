@@ -516,3 +516,36 @@ def test_browser_fields_only_for_approved_owner(client, auth_headers, runner, jo
     assert result.headers["cache-control"] == "no-store"
     other = register_and_login(client, "second@example.com")
     assert client.get(endpoint, headers=other).status_code == 404
+
+
+def test_signed_in_tab(client, auth_headers, job, runner, monkeypatch, db_session):
+    def unexpected(*args):
+        raise AssertionError("Server browser should not start")
+
+    monkeypatch.setattr("app.services.application_orchestrator.resolve", unexpected)
+    monkeypatch.setattr("app.services.application_orchestrator.generate_cover_letter",
+                        lambda **kw: "Draft")
+    capture = {
+        "capture_id": "adefcdf0-ab11-4000-a015-cd4123123445",
+        "origin": "https://jobs.example.com",
+        "fields": [{"tag": "input", "type": "email"},
+                   {"tag": "input", "type": "text", "label": "First name"}],
+    }
+    path = PREPARE.format(job_id=job.id)
+    for bad in ({"auto_fill": True}, {"application_url": job.job_url},
+                {"browser_capture": dict(capture, origin=job.job_url)},
+                {"browser_capture": dict(capture, fields=[{"tag": "input", "value": "secret"}])}):
+        assert client.post(path, headers=auth_headers,
+                           json={"browser_capture": capture, **bad}).status_code == 422
+    response = client.post(path, headers=auth_headers, json={"browser_capture": capture})
+    assert response.status_code == 202, response.text
+    aid = response.json()["id"]
+    runner.run_all()
+    assert get_application(client, auth_headers, aid)["preparation_status"] == "prepared"
+    fields = DETAIL.format(application_id=aid) + "/browser-fields"
+    assert client.get(fields, headers=auth_headers).status_code == 409
+    approve(db_session, aid)
+    payload = client.get(fields, headers=auth_headers).json()
+    assert payload["capture_id"] == capture["capture_id"]
+    assert payload["items"][0]["field"]["slot"] == 0
+    assert client.post(FILL.format(application_id=aid), headers=auth_headers).status_code == 409

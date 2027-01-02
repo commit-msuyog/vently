@@ -35,6 +35,7 @@ def run_prepare(
     url: str,
     resume_id: int | None = None,
     auto_fill: bool = False,
+    browser_capture: dict | None = None,
 ):
     """Background task: inspect the page and prepare the application."""
 
@@ -48,6 +49,7 @@ def run_prepare(
             user_id=user_id,
             job_id=job_id,
             resume_id=resume_id,
+            **({"browser_capture": browser_capture} if browser_capture else {}),
         )
 
         application = _load(db, application_id)
