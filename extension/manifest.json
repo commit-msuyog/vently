@@ -1,8 +1,10 @@
 {
   "manifest_version": 3,
   "name": "Vently local autofill",
-  "version": "0.1.0",
-  "permissions": ["scripting"],
+  "version": "0.2.0",
+  "permissions": ["scripting", "activeTab", "storage"],
+  "minimum_chrome_version": "106",
+  "action": {"default_title": "Scan this job application for Vently"},
   "host_permissions": [
     "https://jobs.dover.com/*", "https://apply.workable.com/*",
     "https://jobs.lever.co/*", "https://jobs.eu.lever.co/*",
