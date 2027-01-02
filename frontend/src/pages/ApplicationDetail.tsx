@@ -1,3 +1,4 @@
+import { ChromeImport, type Capture } from "../components/ChromeImport";
 import { BrowserFill } from "../components/BrowserFill";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
@@ -39,7 +40,7 @@ function Steps({ application }: { application: Application }) {
 
 function PrepareCard({ application }: { application: Application }) {
   const queryClient = useQueryClient();
-  const [url, setUrl] = useState(application.application_url ?? "");
+  const [url, setUrl] = useState(application.preparation_data?.["capture_id"] ? "" : application.application_url ?? "");
 
   const resumes = useQuery({
     queryKey: ["resumes"],
@@ -48,13 +49,14 @@ function PrepareCard({ application }: { application: Application }) {
   const [resumeId, setResumeId] = useState("");
 
   const prepare = useMutation({
-    mutationFn: (force: boolean) =>
+    mutationFn: ({force, scan}: {force: boolean; scan?: Capture}) =>
       unwrap(
         api.POST("/api/v1/applications/{job_id}/prepare", {
           params: { path: { job_id: application.job_id } },
           body: {
             force,
-            application_url: url.trim() || undefined,
+            browser_capture: scan,
+            application_url: scan ? undefined : url.trim() || undefined,
             resume_id: resumeId ? Number(resumeId) : undefined,
           },
         }),
@@ -127,18 +129,21 @@ function PrepareCard({ application }: { application: Application }) {
         </div>
       </details>
 
+      <ChromeImport job={application.job ? application.job.title + " at " + application.job.company : "this job"}
+        disabled={running || prepare.isPending}
+        onImport={scan => prepare.mutate({force: false, scan})} />
       <ErrorBanner error={prepare.error} />
       <div className="actions">
         <button
           type="button"
           className={started ? "" : "primary"}
           disabled={running || prepare.isPending}
-          onClick={() => prepare.mutate(false)}
+          onClick={() => prepare.mutate({force: false})}
         >
           {started ? "Prepare again" : "Prepare application"}
         </button>
         {canForce && (
-          <button type="button" className="danger" onClick={() => prepare.mutate(true)}>
+          <button type="button" className="danger" onClick={() => prepare.mutate({force: true, scan: prepare.variables?.scan})}>
             Prepare anyway
           </button>
         )}
@@ -257,6 +262,16 @@ function FillCard({ application }: { application: Application }) {
   const running = application.fill_status === "running";
   const result = asFillResult(application.preparation_data?.["approved_fill_result"]);
   const needsYou = fieldsNeedingYou(result);
+  if (application.preparation_data?.["capture_id"]) {
+    return <Card>
+      <h2>3. Fill the signed-in tab</h2>
+      <p>Check that {application.application_url} is the employer’s form before sending
+        your details. Review the original tab and submit there yourself.</p>
+      <BrowserFill id={application.id} />
+      <p className="muted">Missing button? Reload the extension and refresh Vently.
+        If the page changed or 15 minutes passed, scan and import again.</p>
+    </Card>;
+  }
   const formUrl = application.application_url ?? application.job?.job_url;
 
   return (

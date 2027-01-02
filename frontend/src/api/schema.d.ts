@@ -460,6 +460,16 @@ export interface components {
         };
         /** ApplicationPrepareRequest */
         ApplicationPrepareRequest: {
+            browser_capture?: {
+                capture_id: string;
+                origin: string;
+                fields: Array<{
+                    tag: "input" | "textarea" | "select";
+                    type?: string | null;
+                    name?: string; id?: string; label?: string;
+                    placeholder?: string; required?: boolean;
+                }>;
+            };
             /** Application Url */
             application_url?: string | null;
             /** Resume Id */
